@@ -32,6 +32,8 @@
 - Меню — кнопка ⋮ в шапке; на Android ещё и смахивание от левого края экрана.
 - Горячие клавиши (Ctrl+S, Ctrl+O, Ctrl+F, Ctrl+M, Ctrl+Z/Y), подсказка при первом запуске и окно «О программе».
 - Подготовка текста для ЛитРес, копирование фрагментов по абзацам, счётчик знаков и слов.
+- Сохранение в PDF на компьютере: «Файл → Сохранить в PDF…» или Ctrl+P — A4 с теми же полями, без интерфейса редактора.
+- В сборке для Android нет сетевых разрешений и печати: текст и правки не покидают устройство.
 
 Поддерживаются четыре платформы: Linux (AppImage), Windows (один самораспаковывающийся `.exe`), Android (WebView-обёртка) и Chrome-расширение (Manifest V3). Веб-версия — тот же `index.html`, открытый в браузере.
 
@@ -62,12 +64,12 @@ mkdir -p AppDir/usr/lib/docx-editor/resources
 cp -a electron/* AppDir/usr/lib/docx-editor/
 mv AppDir/usr/lib/docx-editor/electron AppDir/usr/lib/docx-editor/docx-editor
 mkdir -p AppDir/usr/lib/docx-editor/resources/app
-cp index.html desktop/{main.js,preload.js,package.json,icon.png} \
+cp index.html desktop/{main.js,sync.js,preload.js,package.json,icon.png} \
    AppDir/usr/lib/docx-editor/resources/app/
 
 # 2. AppRun, .desktop и иконки
 cp desktop/AppRun AppDir/AppRun && chmod +x AppDir/AppRun
-# --no-zygote в AppRun обязателен: из squashfs Chromium-zygote
+# --no-zygote и --no-sandbox в AppRun обязательны: из squashfs Chromium-zygote
 # не поднимается и окно закрывается через ~10 секунд после старта.
 
 # 3. упаковка
@@ -90,7 +92,7 @@ Android-проект собирается без Gradle, напрямую инс
 
 ```bash
 KEYSTORE=release.keystore tools/build-android.sh
-# → build/docx-editor-1.3.20-android.apk
+# → build/docx-editor-1.3.21-android.apk
 ```
 
 Версия берётся из `AndroidManifest.xml`; скрипт откажется собирать, если

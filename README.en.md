@@ -32,6 +32,8 @@ A self-contained `.docx` editor for people who work with long texts. One `index.
 - Menu on the ⋮ button in the header; on Android also a swipe from the left edge of the screen.
 - Keyboard shortcuts (Ctrl+S, Ctrl+O, Ctrl+F, Ctrl+M, Ctrl+Z/Y), a first-run hint and an About dialog.
 - LitRes text preparation, paragraph-by-paragraph fragment copying, character and word counters.
+- PDF export on the desktop: “File → Save as PDF…” or Ctrl+P — A4 with the same margins, without the editor UI.
+- The Android build has no network permissions and no printing: text and edits never leave the device.
 
 Four platforms are supported: Linux (AppImage), Windows (a single self-extracting `.exe`), Android (a WebView wrapper) and a Chrome extension (Manifest V3). The web version is the same `index.html` opened in a browser.
 
@@ -62,12 +64,12 @@ mkdir -p AppDir/usr/lib/docx-editor/resources
 cp -a electron/* AppDir/usr/lib/docx-editor/
 mv AppDir/usr/lib/docx-editor/electron AppDir/usr/lib/docx-editor/docx-editor
 mkdir -p AppDir/usr/lib/docx-editor/resources/app
-cp index.html desktop/{main.js,preload.js,package.json,icon.png} \
+cp index.html desktop/{main.js,sync.js,preload.js,package.json,icon.png} \
    AppDir/usr/lib/docx-editor/resources/app/
 
 # 2. AppRun, .desktop and icons
 cp desktop/AppRun AppDir/AppRun && chmod +x AppDir/AppRun
-# --no-zygote in AppRun is required: on squashfs the Chromium zygote
+# --no-zygote and --no-sandbox in AppRun are required: on squashfs the Chromium zygote
 # fails to start and the window closes ~10 seconds after launch.
 
 # 3. packaging
@@ -90,7 +92,7 @@ The Android project is built without Gradle, directly with the SDK tools:
 
 ```bash
 KEYSTORE=release.keystore tools/build-android.sh
-# → build/docx-editor-1.3.20-android.apk
+# → build/docx-editor-1.3.21-android.apk
 ```
 
 The version comes from `AndroidManifest.xml`; the script refuses to build if

@@ -1,0 +1,1 @@
+Build 1.3.21: versionCode 146. PDF export on the desktop (File → Save as PDF…, Ctrl+P). The Android build no longer requests network permissions or printing. Pressing Enter inside a long paragraph no longer moves the caret under the header.

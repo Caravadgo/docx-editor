@@ -536,7 +536,10 @@ body.reading #edBtn{display:block}
   #mnb,#thm,#fsb{display:inline-flex}
   header .sep{display:block;flex:0 0 1px;height:26px;margin:0 6px;background:color-mix(in srgb,var(--ac) 28%,var(--bd))}
   header button[data-ic] .e{display:none}
+  header button .ic{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
   header button[data-ic]::before{content:'';flex:0 0 18px;width:18px;height:18px;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+  /* у кнопок с настоящим SVG псевдоэлемент-маска не нужен: без --ic он рисует чёрный квадрат */
+  header button[data-ic="print"]::before,header button[data-ic="sync"]::before{content:none}
   header button[data-t]::after{content:attr(data-t);font-size:14px;line-height:1}
   header .row:first-child button:not(:disabled):hover{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--card))}
   header .row:first-child button.p:not(:disabled):hover{background:var(--ac2);color:var(--on)}
@@ -550,7 +553,10 @@ body.reading #edBtn{display:block}
   header button[data-ic="redo"]{--ic:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M21%207v6h-6M3%2017a9%209%200%200%201%209-9%209%209%200%200%201%206%202.3L21%2013'/%3E%3C/svg%3E")}
   header button[data-ic="sun"]{--ic:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='12'%20cy='12'%20r='4'/%3E%3Cpath%20d='M12%202v2M12%2020v2m-7.07-17.07%201.41%201.41m11.32%2011.32%201.41%201.41M2%2012h2M20%2012h2M6.34%2017.66l-1.41%201.41M19.07%204.93l-1.41%201.41'/%3E%3C/svg%3E")}
   header button[data-ic="full"]{--ic:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M8%203H5a2%202%200%200%200-2%202v3M21%208V5a2%202%200%200%200-2-2h-3M3%2016v3a2%202%200%200%200%202%202h3M16%2021h3a2%202%200%200%200%202-2v-3'/%3E%3C/svg%3E")}
-}
+
+  header button[data-ic="sync"].live{color:#2e9e5b}
+  header button[data-ic="sync"].act{color:#2e9e5b;animation:syncPulse .5s ease-in-out 4}
+  @keyframes syncPulse{0%,100%{opacity:1}50%{opacity:.25}}}
 @media(min-width:760px) and (pointer:fine) and (max-width:1180px){
   header button[data-t]::after{display:none}
   header .row:first-child button[data-ic]{padding:0 12px}
@@ -563,11 +569,35 @@ body.reading #edBtn{display:block}
 #mn .bmrow>button.bmg{flex:1 1 auto;width:auto;min-width:0;overflow:hidden}
 #mn .bmrow>button.bmx{flex:0 0 46px;width:46px;padding:0;text-align:center;color:var(--mut)}
 #mn button.bmadd{background:var(--ac);color:var(--on);font-weight:600;text-align:center;border-color:transparent}
+
+/* Markdown mirror highlighting */
+.md-b{font-weight:700;color:var(--ac);}
+.md-i{font-style:italic;color:#6b4f2a;}
+.md-h{font-weight:700;display:inline;}
+.md-h1{font-size:1.35em;}
+.md-h2{font-size:1.2em;}
+.md-h3{font-size:1.1em;}
+.md-li{color:var(--ac);font-weight:600;}
+
+/* Print / PDF: печатается только #prn — вся книга целиком, без textarea и подсветки */
+#prn{display:none}
+@page{margin:18mm 15mm}
+@media print{
+  header,#sp,#sb,#edBtn,#drBg,#mn,#dr,#spo,#ob,#ab,#rs,#fragBar,#cn,.back,main,#ts,#th,#gp{display:none!important;}
+  body{background:#fff!important;color:#000!important;}
+  #prn{display:block!important;background:#fff;color:#000;font-family:Georgia,"Noto Serif",serif;}
+  #prn .rd{display:block;font-size:12pt;line-height:1.45;text-indent:1.45em;white-space:pre-wrap;overflow-wrap:break-word;margin:0 0 .5em;page-break-inside:avoid;}
+  #prn .rd.h1{font-size:18pt;font-weight:700;text-indent:0;text-align:center;margin:1.2em 0 .5em;}
+  #prn .rd.h2{font-size:15pt;font-weight:700;text-indent:0;text-align:center;margin:1em 0 .4em;}
+  #prn .rd.h3{font-size:13pt;font-weight:700;text-indent:0;margin:.9em 0 .4em;}
+}
+
 </style>
 </head>
 <body>
 <header>
   <div class="row">
+    <button id="libBtn" title="Библиотека" data-t="Библиотека"><span class="e">📚</span></button>
     <button id="chap" disabled title="Главы" data-ic="list" data-t="Главы"><span class="e">☰</span></button>
     <button id="mnb" disabled title="Меню (Ctrl+M)" data-ic="more" data-t="Меню"><span class="e">⋮</span></button>
     <span class="sep"></span>
@@ -581,6 +611,8 @@ body.reading #edBtn{display:block}
     <span class="sep"></span>
     <button id="fm">A−</button>
     <button id="fp">A+</button>
+    <button id="printBtn" title="Печать / PDF" data-ic="print" data-t="Печать"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg></button>
+    <button id="syncBtn" title="Связь с телефоном или компьютером" data-ic="sync" data-t="Связь"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></svg></button>
     <button id="thm" title="Тема" data-ic="sun" data-t="Тема"><span class="e">◐</span></button>
     <button id="fsb" title="Во весь экран (F11)" data-ic="full" data-t="Экран"><span class="e">⛶</span></button>
     <input type="file" id="file" accept=".docx,.txt,.md,.markdown,.fb2,text/plain,text/markdown,application/x-fictionbook+xml" hidden>

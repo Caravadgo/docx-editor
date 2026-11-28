@@ -131,7 +131,7 @@ function mkItem(p){
   const w=document.createElement('div');w.className='pw '+hc;const m=document.createElement('div');m.className='mir '+hc;
   w.append(m,t);t._w=w;t._m=m;w._t=t;if(bmHas(p))w.classList.add('bm');
   t._last=t.value;
-  t.addEventListener('input',()=>{gDirty=1;const b=t._last;t._last=t.value;setText(p,t.value);grow(t);recText(p,b,t.value);refreshMirror(t)});
+  t.addEventListener('input',()=>{gDirty=1;const b=t._last;t._last=t.value;setText(p,t.value);grow(t);recText(p,b,t.value);refreshMirror(t);ensureAfter()});
   t.addEventListener('focus',()=>{cur=t});
   ['input','click','keyup','focus','select','touchend'].forEach(ev=>t.addEventListener(ev,schedSave));
   t.addEventListener('beforeinput',e=>{
@@ -164,6 +164,7 @@ function render(){
 let posT;
 const posNorm=n=>String(n||'').replace(/\.[^.\/\\]+$/,'').replace(/\s*\(\d+\)$/,'').replace(/(_ред)+$/i,'').trim().toLowerCase();
 function savePos(){bmSave();if(!cur||!doc)return;const i=paras.indexOf(cur._p);if(i<0)return;try{const v=JSON.stringify({i,c:cur.selectionStart});localStorage.setItem('pos:'+fname,v);localStorage.setItem('pos:~'+posNorm(fname),v)}catch(e){}}
+
 function schedSave(){clearTimeout(posT);posT=setTimeout(savePos,300)}
 addEventListener('pagehide',savePos);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)savePos()});
@@ -188,6 +189,7 @@ $('edBtn').onclick=()=>setRead(false);
 function focusP(p,pos){const t=tas().find(x=>x._p===p);if(t){t.focus({preventScroll:true});const n=pos==null?0:pos;t.setSelectionRange(n,n);return t}}
 function go(p){const s=secOf(p);if(s!==sec||!tas().some(x=>x._p===p)){sec=s;render()}}
 function split(t){
+  const y0=scrollY;   /* высота текста выше курсора не меняется — прокрутка должна остаться на месте */
   const full=t.value,p=t._p,pos=t.selectionStart,before=t.value.slice(0,pos),after=t.value.slice(pos),n=mk('p');
   const pPr=kids(p,'pPr')[0];if(pPr&&!lvl(p))n.appendChild(pPr.cloneNode(true));
   p.parentNode.insertBefore(n,p.nextSibling);
@@ -196,8 +198,12 @@ function split(t){
   const nt=mkItem(n);t._w.parentNode.insertBefore(nt._w,t._w.nextSibling);
   t._last=before;nt._last=after;pushOp({t:'split',p,n,full,before,after});
   restructure();sec=Math.min(sec,Math.max(0,starts.length-1));
-  nt.focus();nt.setSelectionRange(0,0);grow(nt);
-  nt.scrollIntoView({block:'center'});
+  nt.focus({preventScroll:true});nt.setSelectionRange(0,0);grow(nt);
+  if(Math.abs(scrollY-y0)>0.5)scrollTo(0,y0);
+  /* Абзац с остатком длинного текста выше экрана: scrollIntoView({block:'center'})
+     для такого элемента выравнивает его по верху и прячет курсор под шапкой.
+     Держимся за курсор и шапку. */
+  requestAnimationFrame(()=>{ensureCaretVisible(nt);ensureSoon(120)});
 }
 function merge(t){
   const pvw=t._w.previousElementSibling;if(!pvw)return;const pv=pvw._t;
@@ -401,10 +407,32 @@ function loadEn(){
 }
 const escH=x=>x.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function mirrorHTML(txt){
-  let out='',last=0,m;const re=new RegExp(wreSrc(),'g');
-  while((m=re.exec(txt))){if(okC.get(m[0])===true){out+=escH(txt.slice(last,m.index))+'<span class="e">'+escH(m[0])+'</span>';last=m.index+m[0].length}}
-  return out+escH(txt.slice(last));
+  let base = txt;
+  if (live && typeof wreSrc === 'function' && typeof okC !== 'undefined') {
+    try {
+      let out = '', last = 0, m;
+      const re = new RegExp(wreSrc(), 'g');
+      while ((m = re.exec(txt))) {
+        if (okC.get(m[0]) === true) {
+          out += txt.slice(last, m.index) + '\x01' + m[0] + '\x02';
+          last = m.index + m[0].length;
+        }
+      }
+      base = out + txt.slice(last);
+    } catch (e) {}
+  }
+  let s = escH(base);
+  s = s.replace(/\x01/g, '<span class="e">').replace(/\x02/g, '</span>');
+  s = s.replace(/(^|\n)(#{1,3})\s+([^\n]+)/g, function(_, br, h, t){
+    return br + '<span class="md-h md-h' + h.length + '">' + h + ' ' + t + '</span>';
+  });
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<span class="md-b">**$1**</span>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<span class="md-i">*$2*</span>');
+  s = s.replace(/(^|\n)(\s*[-*+])\s+/g, '$1<span class="md-li">$2 </span>');
+  s = s.replace(/(^|\n)(\s*\d+\.)\s+/g, '$1<span class="md-li">$2 </span>');
+  return s;
 }
+
 function remirror(){tas().forEach(t=>{t._m.innerHTML=live?mirrorHTML(t.value):''})}
 function refreshMirror(t){
   if(!live){return}
@@ -773,6 +801,10 @@ function showReport(did,warn,extra){
   o.appendChild(sv);
 }
 let tapUntil=0,lastTap=0,userMoved=false,touchY0=0,ensT=null,frozen=false,frozenY=0,frozenT=null,tapPending=false;
+function updScrollPad(){const hd=document.querySelector('header');if(hd)document.documentElement.style.scrollPaddingTop=(hd.offsetHeight+8)+'px'}
+addEventListener('resize',updScrollPad);addEventListener('orientationchange',()=>setTimeout(updScrollPad,120));
+if(window.visualViewport)visualViewport.addEventListener('resize',updScrollPad);
+setTimeout(updScrollPad,0);
 function ensureSoon(ms){clearTimeout(ensT);ensT=setTimeout(()=>{const t=document.activeElement;if(t&&t.tagName==='TEXTAREA'&&t._m)ensureCaretVisible(t)},ms)}
 function caretRect(t){
   const m=t._m,old=m.innerHTML,pos=t.selectionStart;
@@ -780,21 +812,33 @@ function caretRect(t){
   const r=m.querySelector('#cpr').getBoundingClientRect();
   m.innerHTML=old;return r;
 }
+/* Курсор не должен уезжать под шапку: браузер прокручивает строку к самому верху окна,
+   а там стоит sticky-шапка (она ещё и выезжает при прокрутке вверх). Правим это сами. */
 function ensureCaretVisible(t){
-  // Временно отключено для теста новой компенсации в grow()
-  return;
-  /*
-  const vv=window.visualViewport,vTop=vv?vv.offsetTop:0,vH=vv?vv.height:innerHeight;
-  const hd=document.querySelector('header'),hh=hd.classList.contains('hide')?0:hd.offsetHeight;
+  if(!t||!t._m||document.activeElement!==t)return;
+  const vv=window.visualViewport;
+  const vTop=vv?vv.offsetTop:0,vH=vv?vv.height:innerHeight;
+  const hd=document.querySelector('header');
+  const hb=hd&&!hd.classList.contains('hide')?hd.getBoundingClientRect().bottom:0;
   const lh=parseFloat(getComputedStyle(t).lineHeight)||28;
-  const top=vTop+hh+lh*0.6,bot=vTop+vH-lh*1.2;
   const r=caretRect(t);
+  const top=Math.max(vTop,hb>0?hb:0)+lh*0.9;   // строка должна быть ниже шапки
+  const bot=vTop+vH-lh*1.6;                    // и не прятаться под клавиатуру
   let d=0;
-  if(r.bottom>bot)d=r.bottom-bot;else if(r.top<top)d=r.top-top;
-  if(!d)return;
-  tapUntil=Date.now()+250;
-  scrollBy(0,d);
-  */
+  if(r.top<top)d=r.top-top;
+  else if(r.bottom>bot)d=r.bottom-bot;
+  if(Math.abs(d)<1)return;
+  tapUntil=Date.now()+250;                     // наш скролл не должен прятать/показывать шапку
+  window.scrollBy(0,Math.round(d));
+}
+/* Два прохода: сразу после ввода и после того, как доиграет анимация шапки (220 мс) */
+function ensureAfter(){
+  ensureSoon(90);
+  clearTimeout(ensureAfter.t);
+  ensureAfter.t=setTimeout(()=>{
+    const t=document.activeElement;
+    if(t&&t.tagName==='TEXTAREA'&&t._m)ensureCaretVisible(t);
+  },330);
 }
 function freezePage(){
   // Временно отключено для теста
@@ -1528,6 +1572,8 @@ async function openFile(f){
 let fh=null,nCur=null,nCurBlocked=false;
 const NATIVE=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.native;
 const toB64=b=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(b)});
+// Десктоп забирает текущий документ для телефона
+window.__syncDoc=async()=>({name:(fname||nCur||'document.docx'),b64:await toB64(await makeBlob())});
 window.nativeOpened=(name,b64)=>{
   const bin=atob(b64),u=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
@@ -1535,10 +1581,11 @@ window.nativeOpened=(name,b64)=>{
   nCur=name||null;
   openFile(new File([u],name||'document.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
 };
-window.nativeSaved=(m,n)=>{
+window.nativeSaved=(m,n,size)=>{
   if(n)nCur=n;
   const t=String(m==null?'':m).replace(/\s*\(\s*[\d\s\u00a0.,]+\s*(?:б|байт\w*|B|КБ|кб|KB)\s*\)\s*$/i,'');
   flash(t);
+  if(typeof size==='number'&&size<800){flash('⚠ Файл сохранился слишком маленьким');return;}
   if(/^Сохранен/i.test(t))markDraftClean();
 };
 // Натив сообщает, что URI для записи есть. Не требуем точного совпадения имени.
@@ -1747,7 +1794,30 @@ function flash(m){
   clearTimeout(flashT);
   flashT=setTimeout(()=>t.style.opacity=0,2200);
 }
-async function makeBlob(){zip.file('word/document.xml',new XMLSerializer().serializeToString(doc));return zip.generateAsync({type:'blob',mimeType:DT,compression:'DEFLATE'})}
+
+async function isValidDocx(blob){
+  try{
+    const z=await JSZip.loadAsync(await blob.arrayBuffer());
+    const entry=z.file('word/document.xml');
+    if(!entry)return false;
+    const xml=await entry.async('string');
+    const parsed=new DOMParser().parseFromString(xml,'application/xml');
+    if(parsed.getElementsByTagName('parsererror').length)return false;
+    return true;
+  }catch(e){return false}
+}
+
+// Перепаковка обязательна: [Content_Types].xml должен идти первым и не должно быть записей-папок,
+// иначе строгие OPC-читатели (ЛитРес) отклоняют файл. Порядок остальных частей — прежний.
+async function packZip(){
+  const out=new JSZip(),opt={binary:true,createFolders:false,compression:'DEFLATE'};
+  const names=Object.keys(zip.files).filter(n=>!zip.files[n].dir);
+  names.sort((a,b)=>(b==='[Content_Types].xml')-(a==='[Content_Types].xml'));
+  for(const n of names)out.file(n,await zip.files[n].async('uint8array'),opt);
+  return out;
+}
+async function makeBlob(){zip.file('word/document.xml',new XMLSerializer().serializeToString(doc));return (await packZip()).generateAsync({type:'blob',mimeType:DT})}
+async function makeBlobFull(){return makeBlob()}
 async function writeTo(h,blob){
   if(h.requestPermission){const r=await h.requestPermission({mode:'readwrite'});if(r!=='granted')throw new Error('нет разрешения на запись')}
   const w=await h.createWritable();await w.write(blob);await w.close();
@@ -1767,15 +1837,17 @@ async function saveCurrent(){
   closeSm();
   if(NATIVE&&(nCur||(fname&&!nCurBlocked))){
     if(!nCur)nCur=fname;
-    NATIVE.postMessage({cmd:'saveCurrent',b64:await toB64(await makeBlob())});
+    const blob=await makeBlobFull();
+    if(!(await isValidDocx(blob))){flash('DOCX повреждён, сохранение отменено');return;}
+    NATIVE.postMessage({cmd:'saveCurrent',b64:await toB64(blob),size:blob.size});
     return;
   }
-  try{await writeTo(fh,await makeBlob());flash('Сохранено в текущий файл');markDraftClean()}
+  try{const blob=await makeBlobFull();if(!(await isValidDocx(blob))){flash('DOCX повреждён, сохранение отменено');return;}await writeTo(fh,blob);flash('Сохранено в текущий файл');markDraftClean()}
   catch(e){alert('Не удалось записать в текущий файл: '+e.message+'. Сохраните как новый файл.')}
 }
 async function saveNew(){
-  closeSm();savePos();const blob=await makeBlob(),name=baseName(fname)+'_ред.docx';
-  if(NATIVE){NATIVE.postMessage({cmd:'saveNew',name,b64:await toB64(blob)});return}
+  closeSm();savePos();const blob=await makeBlobFull(),name=baseName(fname)+'_ред.docx';
+  if(NATIVE){NATIVE.postMessage({cmd:'saveNew',name,b64:await toB64(blob),size:blob.size});return}
   if(hasSave){
     try{const h=await showSaveFilePicker({suggestedName:name,types:FT});await writeTo(h,blob);fh=h;flash('Сохранено: '+h.name);markDraftClean();return}
     catch(e){if(e.name==='AbortError')return}
@@ -1838,7 +1910,7 @@ async function saveDraft(o){
   draftBusy=true;
   try{
     zip.file('word/document.xml',s);
-    const bytes=await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
+    const bytes=await (await packZip()).generateAsync({type:'uint8array'});
     const rec={key:'d:'+fname,name:fname,bytes,time:Date.now(),clean:!!o.clean};
     await dbPut(rec);draftS=s;draftTime=rec.time;
     lastPut({key:'last',name:rec.name,bytes:rec.bytes,time:rec.time,clean:rec.clean}).catch(()=>{});
@@ -1858,6 +1930,174 @@ function touchDraft(){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveDraft()});
 addEventListener('pagehide',()=>{saveDraft()});
 
+// Готовит для печати всю книгу: режим чтения показывает только текущую секцию, поэтому
+// в #prn выкладываются все абзацы. Узел не удаляем — PrintManager снимает кадр асинхронно.
+function buildPrintView(){
+  let box=document.getElementById('prn');
+  if(!box){box=document.createElement('div');box.id='prn';document.body.appendChild(box)}
+  box.textContent='';
+  for(const p of paras){
+    const d=document.createElement('div');d.className='rd '+(lvl(p)?'h'+lvl(p):'');
+    d.textContent=pText(p);box.appendChild(d);
+  }
+}
+function doPrint(){
+  buildPrintView();
+  // Десктоп: PDF пишется файлом через Electron (window.print там не работает)
+  if(window.deskPDF){
+    window.deskPDF((fname||'').replace(/\.[^.]+$/,''));
+    return;
+  }
+  setTimeout(()=>{
+    // В APK window.print() игнорируется — печать отдаёт нативный мост (PrintManager)
+    if(NATIVE)NATIVE.postMessage({cmd:'print',name:(fname||'').replace(/\.[^.]+$/,'')});
+    else window.print();
+  },150);
+}
+$('syncBtn')&&($('syncBtn').onclick=()=>showSync());
+
+// ── Связь: телефон по Wi-Fi работает с HTTP-сервером десктопа (desktop/sync.js).
+// Десктоп показывает ПИН, телефон один раз меняет его на токен и дальше ходит по токену.
+const SY_HOST='sync:host',SY_TOKEN='sync:token';
+const syHost=()=>(localStorage.getItem(SY_HOST)||'').trim();
+const syUrl=p=>{const h=syHost().replace(/^https?:\/\//i,'').replace(/\/+$/,'');return 'http://'+(/:\d+$/.test(h)?h:h+':47821')+p};
+const sySay=t=>{const el=document.getElementById('syM');if(el)el.textContent=t};
+// В APK обмен идёт через Java: WebView с file:// не пускает fetch к локальной сети
+const SY_NATIVE=!!NATIVE&&typeof window.syncInfo!=='function';
+window.nativeSyncReply=(payload)=>{
+  let o={};try{o=JSON.parse(payload||'{}')}catch(e){}
+  if(!o.ok){sySay(o.error||'Не получилось');return}
+  if(o.event==='progress'){sySay(o.text||'Идёт передача…');return}
+  if(o.event==='pair'){localStorage.setItem(SY_TOKEN,'native');sySay('Связано с '+(o.name||'компьютером')+'. Можно отправлять и забирать документ.')}
+  else if(o.event==='send')sySay('Отправлено на компьютер: '+(o.name||''))
+  else if(o.event==='pull'){sySay('Получено с компьютера: '+(o.name||''));hideM('ab');flash('Получено с компьютера: '+(o.name||''))}
+};
+async function syPushNative(){
+  const buf=new Uint8Array(await (await makeBlob()).arrayBuffer());
+  const CH=240*1024;
+  NATIVE.postMessage({cmd:'syncSendBegin',name:(fname||nCur||'document.docx'),bytes:buf.length});
+  for(let i=0;i<buf.length;i+=CH){
+    const part=buf.subarray(i,i+CH);
+    let t='';
+    for(let k=0;k<part.length;k+=8192)t+=String.fromCharCode.apply(null,part.subarray(k,Math.min(k+8192,part.length)));
+    NATIVE.postMessage({cmd:'syncSendChunk',part:btoa(t)});
+  }
+  NATIVE.postMessage({cmd:'syncSendEnd'});
+}
+async function syFetch(path,opt){
+  const o=Object.assign({},opt||{});
+  o.headers=Object.assign({'x-sync-token':localStorage.getItem(SY_TOKEN)||''},o.headers||{});
+  const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),30000);o.signal=ac.signal;
+  try{return await fetch(syUrl(path),o)}finally{clearTimeout(tm)}
+}
+async function syPair(){
+  const h=document.getElementById('syH'),p=document.getElementById('syP');
+  const host=h?h.value.trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''):'',pin=p?p.value.trim():'';
+  if(!host){sySay('Укажите адрес компьютера, например 192.168.1.5:47821');return}
+  localStorage.setItem(SY_HOST,host);
+  if(SY_NATIVE){sySay('Подключаюсь…');NATIVE.postMessage({cmd:'syncPair',host,pin});return}
+  try{
+    const r=await fetch(syUrl('/pair'),{method:'POST',body:JSON.stringify({pin})});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){sySay(j.error||('Ошибка '+r.status));return}
+    localStorage.setItem(SY_TOKEN,j.token||'');
+    sySay('Связано с '+((j.name||host)+'. Теперь можно отправлять и забирать документ.'));
+  }catch(e){sySay('Нет связи с '+syUrl('/ping')+': '+e.message)}
+}
+async function syPush(){
+  try{
+    sySay('Отправляю…');
+    if(SY_NATIVE){await syPushNative();return}
+    const buf=await (await makeBlob()).arrayBuffer();
+    const name=fname||nCur||'document.docx';
+    const r=await syFetch('/doc',{method:'POST',headers:{'x-doc-name':encodeURIComponent(name)},body:new Blob([buf],{type:DT})});
+    const j=await r.json().catch(()=>({}));
+    sySay(r.ok?('Отправлено на компьютер: '+(j.name||name)):(j.error||('Ошибка '+r.status)));
+  }catch(e){sySay('Не отправлено: '+e.message)}
+}
+async function syPull(){
+  try{
+    sySay('Получаю…');
+    if(SY_NATIVE){NATIVE.postMessage({cmd:'syncPull'});return}
+    const r=await syFetch('/doc');
+    if(!r.ok){const j=await r.json().catch(()=>({}));sySay(j.error||('Ошибка '+r.status));return}
+    const name=decodeURIComponent(r.headers.get('x-doc-name')||'document.docx');
+    const buf=await r.arrayBuffer();
+    fh=null;nCur=name;
+    hideM('ab');
+    await openFile(new File([buf],name,{type:DT}));
+    flash('Получено с компьютера: '+name);
+  }catch(e){sySay('Не получено: '+e.message)}
+}
+// Иконка связи: сопряжено — зелёная, идёт обмен — мигает
+let syncActT=0;
+function syncMark(o){
+  const b=$('syncBtn');if(!b||!o)return;
+  if(o.paired)b.classList.add('live');
+  if(o.act){b.classList.add('live');b.classList.remove('act');void b.offsetWidth;b.classList.add('act');
+    clearTimeout(syncActT);syncActT=setTimeout(()=>b.classList.remove('act'),2300);}
+}
+// Ответ на поиск компьютера в сети
+window.nativeScan=(payload)=>{
+  const box=document.getElementById('syList');if(!box)return;
+  let data={devices:[],note:''};try{data=JSON.parse(payload||'{}')||data}catch(e){}
+  const arr=Array.isArray(data)?data:(data.devices||[]);
+  box.textContent='';
+  if(data.note)box.append(mkEl('p','',data.note));
+  if(!arr.length){box.append(mkEl('p','','Компьютер не найден. Оба устройства должны быть в одной сети Wi-Fi, приложение на компьютере — запущено. Точка доступа не должна изолировать клиентов.'));return}
+  arr.forEach(d=>{
+    const b=mkEl('button','',d.name+' · '+d.host);
+    b.style.display='block';b.style.width='100%';b.style.margin='4px 0';
+    b.onclick=()=>{const h=$('syH');if(h)h.value=d.host;box.textContent='';const p=$('syP');if(p)p.focus()};
+    box.append(b);
+  });
+};
+window.nativeSyncState=syncMark;
+function showSync(){
+  const m=$('ab');m.textContent='';
+  const b=mkEl('div','box');
+  // На компьютере адрес и ПИН показываем прямо здесь: меню Electron на Linux бывает скрыто
+  const desk=typeof window.syncInfo==='function';
+  b.append(mkEl('h2','',desk?'Связь с телефоном':'Связь с компьютером'));
+  if(desk){
+    const pin=mkEl('p','');pin.style.fontSize='1.8em';pin.style.fontWeight='700';pin.style.margin='6px 0';pin.style.letterSpacing='.08em';
+    const row=mkEl('div','');row.style.display='flex';row.style.gap='8px';row.style.flexWrap='wrap';
+    const re=mkEl('button','','Новый ПИН');
+    re.onclick=async()=>{try{const r=await window.syncNewPin();pin.textContent=r.pin}catch(e){pin.textContent='—'}};
+    const showAddr=mkEl('button','','Показать адрес');
+    const addr=mkEl('p','');addr.style.wordBreak='break-all';addr.style.fontSize='13px';addr.hidden=true;
+    showAddr.onclick=()=>{addr.hidden=!addr.hidden;showAddr.textContent=addr.hidden?'Показать адрес':'Скрыть адрес'};
+    row.append(re,showAddr);
+    b.append(mkEl('p','','На телефоне откройте 🔗 и введите этот ПИН. Оба устройства в одной сети Wi-Fi.'),pin,row,addr);
+    window.syncInfo().then(r=>{
+      pin.textContent=r.pin||'—';
+      addr.textContent=r.urls&&r.urls.length?r.urls.join('  ·  '):'Компьютер не виден в локальной сети — проверьте Wi-Fi.';
+      if(r.paired)syncMark({paired:true});
+    }).catch(e=>{pin.textContent='—';addr.textContent='Не удалось поднять сервер связи: '+e.message});
+  }else{
+    const h=mkEl('input');h.id='syH';h.value=syHost();h.placeholder='192.168.1.5:47821';
+    h.setAttribute('inputmode','url');h.style.width='100%';h.style.marginBottom='8px';
+    const p=mkEl('input');p.id='syP';p.placeholder='ПИН из 6 цифр';p.setAttribute('inputmode','numeric');
+    p.maxLength=6;p.style.width='100%';p.style.marginBottom='8px';
+    const row=mkEl('div','');row.style.display='flex';row.style.gap='8px';row.style.flexWrap='wrap';
+    const pair=mkEl('button','p','Подключить');pair.onclick=()=>syPair();
+    const push=mkEl('button','','Отправить на компьютер');push.onclick=()=>syPush();
+    const pull=mkEl('button','','Взять с компьютера');pull.onclick=()=>syPull();
+    row.append(pair,push,pull);
+    const msg=mkEl('p','');msg.id='syM';msg.style.minHeight='1.4em';msg.style.color='var(--mut)';
+    const scan=mkEl('button','p','Найти компьютер');
+    scan.style.width='100%';scan.style.margin='0 0 8px';
+    scan.onclick=()=>{const l=$('syList');if(l)l.textContent='Ищу…';if(NATIVE)NATIVE.postMessage({cmd:'syncScan'})};
+    const list=mkEl('div','');list.id='syList';list.style.margin='0 0 8px';
+    b.append(mkEl('p','','Нажмите «Найти компьютер» или введите адрес вручную, затем ПИН с экрана компьютера.'),scan,list,h,p,row,msg);
+  }
+  const cl=mkEl('button','','Закрыть');cl.onclick=()=>hideM('ab');
+  b.append(cl);m.append(b);m.onclick=e=>{if(e.target===m)hideM('ab')};showM('ab');
+}
+$('printBtn')&&($('printBtn').onclick=()=>doPrint());
+// В APK сеть и печать убраны: кнопки не показываем и обработчики не держим
+if(NATIVE)for(const id of ['printBtn','syncBtn']){const b=$(id);if(b)b.remove()}
+$('libBtn')&&($('libBtn').onclick=()=>showLibrary());
 function themeBtn(){const b=mkEl('button','');const l=()=>{b.textContent=window.__theme&&window.__theme.isDark()?'☀ Светлая тема':'☾ Тёмная тема'};l();b.onclick=()=>{if(window.__theme){window.__theme.toggleTheme();l()}};return b}
 function stepEl(n,t,sub){const d=mkEl('div','st');d.append(mkEl('i','',n));const w=mkEl('div','');w.append(document.createTextNode(t));if(sub)w.append(mkEl('span','',sub));d.append(w);return d}
 
@@ -1873,6 +2113,68 @@ function showOnb(){
 }
 function maybeOnb(){try{if(localStorage.getItem('onb')==='1')return}catch(e){}if(!doc)showOnb()}
 function closeModal(id){hideM(id);if(id==='ob'){try{localStorage.setItem('onb','1')}catch(e){}}}
+
+
+/* ===== Библиотека документов ===== */
+const LIB_DB='docxEditorLib', LIB_ST='docs';
+function libDb(){return new Promise((res,rej)=>{const r=indexedDB.open(LIB_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(LIB_ST,{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function libAll(){const db=await libDb();return new Promise((res,rej)=>{const q=db.transaction(LIB_ST).objectStore(LIB_ST).getAll();q.onsuccess=()=>{db.close();res(q.result||[])};q.onerror=()=>{db.close();rej(q.error)}})}
+async function libPut(rec){const db=await libDb();return new Promise((res,rej)=>{const t=db.transaction(LIB_ST,'readwrite');t.objectStore(LIB_ST).put(rec);t.oncomplete=()=>{db.close();res()};t.onerror=t.onabort=()=>{db.close();rej(t.error)}})}
+async function libDel(id){const db=await libDb();return new Promise((res,rej)=>{const t=db.transaction(LIB_ST,'readwrite');t.objectStore(LIB_ST).delete(id);t.oncomplete=()=>{db.close();res()};t.onerror=t.onabort=()=>{db.close();rej(t.error)}})}
+
+async function libSaveCurrent(){
+  if(!doc||!zip||!fname){flash('Нет открытого документа');return}
+  try{
+    zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
+    const bytes = await (await packZip()).generateAsync({type:'uint8array'});
+    const id = 'lib:' + (fname||'document.docx');
+    await libPut({id, name:fname||'document.docx', bytes, time:Date.now()});
+    flash('Добавлено в библиотеку: '+(fname||'document'));
+  }catch(e){flash('Не удалось сохранить в библиотеку')}
+}
+
+async function showLibrary(){
+  const m=$('ab'); // reuse about modal shell
+  m.textContent='';
+  const b=mkEl('div','box');
+  b.append(mkEl('h2','','Библиотека'));
+  const list=mkEl('div','');
+  list.style.maxHeight='50vh';list.style.overflow='auto';
+  try{
+    const docs=(await libAll()).sort((a,c)=>c.time-a.time);
+    if(!docs.length){
+      list.append(mkEl('p','','Пока пусто. Откройте книгу и нажмите «В библиотеку».'));
+    }else{
+      docs.forEach(d=>{
+        const row=mkEl('div','');
+        row.style.display='flex';row.style.gap='8px';row.style.margin='6px 0';row.style.alignItems='center';
+        const openBtn=mkEl('button','p', d.name+' · '+new Date(d.time).toLocaleString('ru-RU'));
+        openBtn.style.flex='1';
+        openBtn.onclick=async()=>{
+          try{
+            hideM('ab');
+            fh=null;nCur=null;
+            await openFile(new File([d.bytes], d.name, {type:DT}));
+            flash('Открыто из библиотеки: '+d.name);
+          }catch(e){flash('Не удалось открыть')}
+        };
+        const delBtn=mkEl('button','','✕');
+        delBtn.onclick=async()=>{if(confirm('Удалить из библиотеки «'+d.name+'»?')){await libDel(d.id);showLibrary()}};
+        row.append(openBtn, delBtn);
+        list.append(row);
+      });
+    }
+  }catch(e){
+    list.append(mkEl('p','','Ошибка библиотеки: '+e.message));
+  }
+  b.append(list);
+  const addBtn=mkEl('button','p','В библиотеку текущую');
+  addBtn.onclick=async()=>{await libSaveCurrent();showLibrary()};
+  const cl=mkEl('button','','Закрыть');cl.onclick=()=>hideM('ab');
+  b.append(addBtn, cl);
+  m.append(b);
+  showM('ab');
+}
 
 function showAbout(){
   const m=$('ab');m.textContent='';const b=mkEl('div','box');
@@ -1956,7 +2258,7 @@ async function lastSnap(){
   if(!doc||!zip||!fname)return;
   try{
     zip.file('word/document.xml',serDoc());
-    const bytes=await zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
+    const bytes=await (await packZip()).generateAsync({type:'uint8array'});
     await lastPut({key:'last',name:fname,bytes,time:Date.now(),clean:true});
   }catch(e){}
 }
@@ -1985,7 +2287,7 @@ async function lastSnap(){
     }
   }
   try{
-    const ds=(await dbAll()).filter(d=>!d.clean&&d.bytes).sort((a,b)=>b.time-a.time);
+    const ds=(await dbAll()).filter(d=>d.bytes&&(!d.clean||Date.now()-d.time<3*60*60*1000)).sort((a,b)=>b.time-a.time);
     if(ds.length&&!doc){showRestore(ds);return}
   }catch(e){}
   maybeOnb();
