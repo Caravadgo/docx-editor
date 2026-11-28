@@ -33,7 +33,6 @@ A self-contained `.docx` editor for people who work with long texts. One `index.
 - Keyboard shortcuts (Ctrl+S, Ctrl+O, Ctrl+F, Ctrl+M, Ctrl+Z/Y), a first-run hint and an About dialog.
 - LitRes text preparation, paragraph-by-paragraph fragment copying, character and word counters.
 - PDF export on the desktop: “File → Save as PDF…” or Ctrl+P — A4 with the same margins, without the editor UI.
-- The Android build has no network permissions and no printing: text and edits never leave the device.
 
 Four platforms are supported: Linux (AppImage), Windows (a single self-extracting `.exe`), Android (a WebView wrapper) and a Chrome extension (Manifest V3). The web version is the same `index.html` opened in a browser.
 
