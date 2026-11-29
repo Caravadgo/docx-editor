@@ -36,6 +36,18 @@ A self-contained `.docx` editor for people who work with long texts. One `index.
 
 Four platforms are supported: Linux (AppImage), Windows (a single self-extracting `.exe`), Android (a WebView wrapper) and a Chrome extension (Manifest V3). The web version is the same `index.html` opened in a browser.
 
+## For writers
+
+The editor is built for books and long manuscripts that live in `.docx`, not for two-page memos.
+
+**Working with a manuscript.** Chapters come from heading styles, and when conversion has stripped them — from paragraph markup ("Chapter 40. …", "Prologue", "Epilogue") and from formatting: centred, bold, larger than the body text. The caret returns exactly between the same letters you left it, separately for each file. Bookmarks are tied to paragraphs and shared between copies of a file on the device — handy for marking places to revise and scenes to come back to.
+
+**Editing without surprises.** Font, size, colour and other run properties survive editing: they are not reset to plain text while typing and do not leak onto neighbouring words. Bold can be removed even inside a heading — the editor writes an explicit "not bold" instead of deleting the setting, which used to bring the weight back from the style. Paragraphs with images, links, footnotes and fields open read-only: their XML is never rewritten, so the layout stays intact, and `[image]`, `[footnote]`, `[object]` stand in for them. Saving verifies DOCX integrity: a file Word opens can be saved, while a broken archive, truncated XML or a package without `document.xml` cannot.
+
+**Preparing for publication.** "Prepare for LitRes" removes the title and table of contents, headers, footers and page numbers, page breaks, emoji and invisible characters, sets first-line indents, assigns the "Heading 1" style to chapters and drops orphaned package parts. Fragments are copied paragraph by paragraph, and on the desktop you can save to A4 PDF with the same margins and no editor UI. Spell checking runs offline: a 575,000-word Russian dictionary and a 49,000-word English one in a separate worker, so typing in a long manuscript stays responsive.
+
+**What it does not do.** No cloud and no syncing between devices: files stay local and have to be moved by hand. Links, images, footnotes and tracked revisions cannot be edited inside the editor — they are protected from changes. There is no collaborative editing or commenting either.
+
 ## Repository layout
 
 ```
