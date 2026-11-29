@@ -1,7 +1,7 @@
 console.info('[ext] FSA:', 'showOpenFilePicker' in window, 'showSaveFilePicker' in window);
 
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main',XNS='http://www.w3.org/XML/1998/namespace';
-let gDirty=1,zip,doc,body,fname='',paras=[],starts=[],sec=0,styleName={},styleId={1:'Heading1',2:'Heading2',3:'Heading3'},cur=null,hits=[],hk=-1,fs=19;
+let gDirty=1,zip,doc,body,fname='',paras=[],starts=[],sec=0,styleName={},styleId={1:'Heading1',2:'Heading2',3:'Heading3',4:'Quote'},cur=null,hits=[],hk=-1,fs=19;
 const $=id=>document.getElementById(id);
 const kids=(n,ln)=>Array.from(n.childNodes).filter(c=>c.localName===ln);
 const mk=n=>doc.createElementNS(W,'w:'+n);
@@ -12,6 +12,45 @@ function setText(p,val){
   let r0=runs[0];if(!r0){r0=mk('r');p.appendChild(r0)}
   for(const r of runs.slice(1))if(!Array.from(r.childNodes).some(c=>c.localName!=='rPr'))r.parentNode.removeChild(r);
   val.split('\n').forEach((line,i)=>{if(i)r0.appendChild(mk('br'));line.split('\t').forEach((part,j)=>{if(j)r0.appendChild(mk('tab'));if(part){const t=mk('t');t.setAttributeNS(XNS,'xml:space','preserve');t.textContent=part;r0.appendChild(t)}})});
+}
+const STYLE_DEFS={Normal:'<w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>',
+Heading1:'<w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="180"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>',
+Heading2:'<w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="300" w:after="140"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>',
+Heading3:'<w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>',
+Quote:'<w:style xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="1134" w:right="1134"/><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>'};
+async function ensureStylesInZip(){
+  try{
+    const used=new Set();
+    for(const p of body.getElementsByTagNameNS(W,'p')){const id=getStyle(p);if(id)used.add(id)}
+    if(!used.size)return;
+    const f=zip.file('word/styles.xml');
+    let txt=f?await f.async('string'):('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="'+W+'"></w:styles>');
+    const has=new Set();const re=/w:styleId="([^"]+)"/g;let m;while((m=re.exec(txt)))has.add(m[1]);
+    let add='';
+    used.forEach(function(id){if(!has.has(id)&&STYLE_DEFS[id])add+=STYLE_DEFS[id]});
+    if(!add)return;
+    txt=txt.replace(/<\/w:styles>\s*$/,add+'</w:styles>');
+    zip.file('word/styles.xml',txt);
+  }catch(e){}
+}
+function setParaStyle(k){
+  let t=cur&&cur._p?cur:null;
+  if(!t){const ae=document.activeElement;if(ae&&ae._p)t=ae}
+  if(!t){const sel=tas().filter(function(x){return x.selectionStart!=null});if(sel.length===1)t=sel[0]}
+  if(!t)return;
+  const p=t._p;
+  setStyle(p,k?styleId[k]:'');
+  const hc=clsOf(p);
+  t.classList.remove('h1','h2','h3','q');if(hc)hc.split(' ').forEach(function(c){t.classList.add(c)});
+  if(t._w)t._w.className='pw '+hc+(bmHas(p)?' bm':'');
+  if(t._m)t._m.className='mir '+hc;
+  t._last=t.value;if(RICH)t._runs=runsOf(p);
+  restructure();draftBase();
+  try{grow(t)}catch(e){}
+  flash(k?('Стиль: '+({1:'Заголовок 1',2:'Заголовок 2',3:'Заголовок 3',4:'Цитата'})[k]):'Стиль: Обычный');
+  schedThumb();
+  savePos();
+  if(typeof nativeMarkCurrent==='function')nativeMarkCurrent();
 }
 function getStyle(p){const pPr=kids(p,'pPr')[0];if(!pPr)return'';const ps=kids(pPr,'pStyle')[0];return ps?ps.getAttributeNS(W,'val'):''}
 function setStyle(p,id){let pPr=kids(p,'pPr')[0];if(!pPr){pPr=mk('pPr');p.insertBefore(pPr,p.firstChild)}let ps=kids(pPr,'pStyle')[0];if(!id){if(ps)pPr.removeChild(ps);return}if(!ps){ps=mk('pStyle');pPr.insertBefore(ps,pPr.firstChild)}ps.setAttributeNS(W,'w:val',id)}
@@ -91,6 +130,7 @@ function measurer(){
   w.appendChild(m);(document.querySelector('main')||document.body).appendChild(w);_meas=m;return m;
 }
 function grow(t){
+  if(t&&t.tagName!=='TEXTAREA'){t.style.height='auto';return}
   // Высота через measurer (без height:auto-мерцания).
   // При уменьшении высоты компенсируем скролл: верх стоит, низ подтягивается.
   const oldH = t.offsetHeight || 0;
@@ -126,15 +166,206 @@ function grow(t){
     }
   }
 }
+const RICH=true;
+function rPrFlags(r){const rPr=kids(r,'rPr')[0],f={b:false,i:false,u:false,s:false};
+  const on=e=>{if(!e)return false;const v=e.getAttributeNS(W,'val');return !(v==='0'||v==='false'||v==='off')};
+  if(rPr){f.b=on(kids(rPr,'b')[0]);f.i=on(kids(rPr,'i')[0]);
+    const u=kids(rPr,'u')[0];f.u=!!(u&&u.getAttributeNS(W,'val')!=='none');f.s=on(kids(rPr,'strike')[0])}
+  return f}
+function domCaretText(el){const sel=getSelection();if(!sel.rangeCount)return 0;
+  const r=sel.getRangeAt(0);if(!el.contains(r.startContainer))return 0;
+  const pre=document.createRange();pre.selectNodeContents(el);pre.setEnd(r.startContainer,r.startOffset);
+  const d=document.createElement('div');d.appendChild(pre.cloneContents());return ceText(d).length}
+function setDomCaret(el,off){
+  try{const sel=getSelection(),r=document.createRange();let pos=0,done=false;
+    (function walk(n){for(const c of n.childNodes){if(done)return;
+      if(c.nodeType===3){const len=c.textContent.length;if(pos+len>=off){r.setStart(c,Math.max(0,off-pos));done=true;return}pos+=len}
+      else if(c.nodeType===1){if(c.nodeName==='BR'){if(pos>=off){r.setStartBefore(c);done=true;return}pos+=1}else walk(c)}}})(el);
+    if(!done){r.selectNodeContents(el);r.collapse(false)}
+    else r.collapse(true);
+    sel.removeAllRanges();sel.addRange(r)}catch(e){}}
+const XML_DECL='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+function xmlDecl(s){return XML_DECL+(String(s).replace(/^<\?xml[^>]*\?>/,''))}
+const RPR_ORDER=['rStyle','rFonts','b','bCs','i','iCs','caps','smallCaps','strike','dstrike','outline','shadow','emboss','imprint','noProof','snapToGrid','vanish','webHidden','color','spacing','w','kern','position','sz','szCs','highlight','u','effect','bdr','shd','fitText','vertAlign','rtl','cs','em','lang','eastAsianLayout','specVanish','oMath'];
+function putRpr(rPr,el){
+  const k=RPR_ORDER.indexOf(el.localName);
+  let next=null;
+  for(const c of rPr.childNodes){if(c.nodeType!==1)continue;if(RPR_ORDER.indexOf(c.localName)>k){next=c;break}}
+  rPr.insertBefore(el,next);
+}
+function rprKey(el){try{return el?new XMLSerializer().serializeToString(el):''}catch(e){return ''}}
+function pushRun(out,part){const l=out[out.length-1];
+  if(l&&!!l.b===!!part.b&&!!l.i===!!part.i&&!!l.u===!!part.u&&!!l.s===!!part.s&&rprKey(l.rPr)===rprKey(part.rPr))l.text+=part.text;
+  else out.push(part)}
+function makeRun(text,st,rPr){return {text:text,b:!!st.b,i:!!st.i,u:!!st.u,s:!!st.s,rPr:rPr||null}}
+function runsOf(p){const out=[];
+  for(const r of kids(p,'r')){const f=rPrFlags(r);const rPr=kids(r,'rPr')[0];let txt='';
+    for(const c of Array.from(r.childNodes)){if(c.localName==='t')txt+=c.textContent;else if(c.localName==='tab')txt+='\t';else if(c.localName==='br'&&c.getAttributeNS(W,'type')!=='page')txt+='\n'}
+    if(txt)pushRun(out,makeRun(txt,f,rPr))}
+  return out}
+function applyRuns(p,runs){
+  for(const r of kids(p,'r'))p.removeChild(r);
+  if(!runs||!runs.length){p.appendChild(mk('r'));return}
+  for(const run of runs){
+    const r=mk('r');
+    let rPr=null;
+    if(run.rPr)rPr=run.rPr.cloneNode(true);
+    if(rPr)for(const n of Array.from(rPr.childNodes)){
+      const ln=n.localName,flag={b:run.b,i:run.i,u:run.u,strike:run.s}[ln];
+      if(flag===undefined)continue;
+      const v=n.getAttributeNS(W,'val');
+      const off=v==='0'||v==='false'||v==='off'||(ln==='u'&&v==='none');
+      if(flag){rPr.removeChild(n)}
+      else if(!off){rPr.removeChild(n);const e=mk(ln);e.setAttributeNS(W,'w:val',ln==='u'?'none':'0');putRpr(rPr,e)}
+    }
+    if(run.b||run.i||run.s||run.u){if(!rPr)rPr=mk('rPr');
+      if(run.b)putRpr(rPr,mk('b'));
+      if(run.i)putRpr(rPr,mk('i'));
+      if(run.s)putRpr(rPr,mk('strike'));
+      if(run.u){const u=mk('u');u.setAttributeNS(W,'w:val','single');putRpr(rPr,u)}}
+    if(rPr&&rPr.childNodes.length)r.appendChild(rPr);
+    String(run.text).split('\n').forEach((line,k)=>{
+      if(k)r.appendChild(mk('br'));
+      line.split('\t').forEach((part,j)=>{
+        if(j)r.appendChild(mk('tab'));
+        if(part){const t=mk('t');t.setAttributeNS(XNS,'xml:space','preserve');t.textContent=part;r.appendChild(t)}})});
+    p.appendChild(r)}
+}
+function runsFromDom(el,prev){const out=[];
+  const add=(txt,st)=>pushRun(out,makeRun(txt,st,st.rPr));
+  (function walk(node,st){for(const n of node.childNodes){
+    if(n.nodeType===3){const t=n.textContent.replace(/\u00a0/g,' ');if(t)add(t,st)}
+    else if(n.nodeType===1){const tag=n.nodeName.toLowerCase();
+      if(tag==='br'){add('\n',st);continue}
+      let rPr=st.rPr;
+      const k=n.getAttribute&&n.getAttribute('data-k');
+      if(k!=null&&prev&&prev[+k]&&prev[+k].rPr)rPr=prev[+k].rPr;
+      walk(n,{b:st.b||tag==='b'||tag==='strong',i:st.i||tag==='i'||tag==='em',
+              u:st.u||tag==='u',s:st.s||tag==='s'||tag==='strike'||tag==='del',rPr})}}})(el,{b:false,i:false,u:false,s:false,rPr:null});
+  return out}
+function ceText(el){let s='';const walk=n=>{for(const c of n.childNodes){if(c.nodeType===3)s+=c.textContent;
+    else if(c.nodeType===1){if(c.nodeName==='BR')s+='\n';else if(c.nodeName==='DIV'||c.nodeName==='P'){if(s&&!s.endsWith('\n'))s+='\n';walk(c)}else walk(c)}}};walk(el);return s}
+function ceHTML(p){const runs=runsOf(p);if(!runs.length)return '';
+  return runs.map(function(r,i){let h=escH(r.text).replace(/\n/g,'<br>');
+    if(r.u)h='<u>'+h+'</u>';if(r.i)h='<i>'+h+'</i>';if(r.b)h='<b>'+h+'</b>';
+    return '<span data-k="'+i+'">'+h+'</span>'}).join('')}
+function splitRuns(runs,off){
+  const left=[],right=[];let pos=0;
+  const cp=(r,txt)=>({text:txt,b:r.b,i:r.i,u:r.u,s:r.s,rPr:r.rPr||null});
+  for(const r of runs||[]){
+    const t=String(r.text),st=pos,en=pos+t.length;pos=en;
+    if(en<=off){left.push(cp(r,t));continue}
+    if(st>=off){right.push(cp(r,t));continue}
+    const cut=off-st;
+    if(cut>0)left.push(cp(r,t.slice(0,cut)));
+    if(cut<t.length)right.push(cp(r,t.slice(cut)));
+  }
+  return [left,right];
+}
+function mergeRuns(a,b){
+  const out=[];
+  const cp=r=>({text:r.text,b:r.b,i:r.i,u:r.u,s:r.s,rPr:r.rPr||null});
+  (a||[]).forEach(r=>pushRun(out,cp(r)));(b||[]).forEach(r=>pushRun(out,cp(r)));return out;
+}
+const P_OK=new Set(['pPr','r','bookmarkStart','bookmarkEnd','proofErr']);
+const R_OK=new Set(['rPr','t','tab','lastRenderedPageBreak']);
+function paraComplex(p){
+  for(const c of p.childNodes){
+    if(c.nodeType!==1)continue;
+    if(!P_OK.has(c.localName))return c.localName;
+    if(c.localName==='r')for(const x of c.childNodes)
+      if(x.nodeType===1&&!R_OK.has(x.localName)&&!(x.localName==='br'&&x.getAttributeNS(W,'type')!=='page'))return x.localName}
+  return ''}
+function paraDisplayText(p){
+  let s='';
+  const walk=n=>{for(const c of n.childNodes){
+    if(c.nodeType!==1)continue;
+    const ln=c.localName;
+    if(ln==='pPr'||ln==='instrText')continue;
+    if(ln==='t'){s+=c.textContent;continue}
+    if(ln==='tab'){s+='\t';continue}
+    if(ln==='br'){if(c.getAttributeNS(W,'type')!=='page')s+='\n';continue}
+    if(ln==='drawing'||ln==='pict'){s+='[рисунок]';continue}
+    if(ln==='object'){s+='[объект]';continue}
+    if(ln==='footnoteReference'){s+='[сноска]';continue}
+    if(ln==='endnoteReference'){s+='[концевая сноска]';continue}
+    if(ln==='sym'){s+='•';continue}
+    walk(c)}};
+  walk(p);return s}
+function mkStatic(p,reason){
+  const el=document.createElement('div');el.className='rt pro';el.contentEditable='false';el.spellcheck=false;el._p=p;
+  el.textContent=paraDisplayText(p)||'\u00a0';
+  el.title=reason==='hyperlink'?'Абзац содержит ссылку — только чтение, ссылка сохраняется как есть':'Абзац содержит объекты Word — только чтение';
+  Object.defineProperty(el,'value',{get(){return pText(el._p)}});
+  Object.defineProperty(el,'selectionStart',{get(){return 0},set(v){}});
+  Object.defineProperty(el,'selectionEnd',{get(){return 0},set(v){}});
+  el.setSelectionRange=function(){};
+  el.addEventListener('click',()=>flash(el.title));
+  return el}
+function mkRich(p){
+  const el=document.createElement('div');el.className='rt';el.contentEditable='true';el.spellcheck=false;el._p=p;el.rows=1;
+  el.innerHTML=ceHTML(p);
+  Object.defineProperty(el,'value',{get(){return ceText(el)},set(v){el.textContent=v}});
+  Object.defineProperty(el,'selectionStart',{get(){return domCaretText(el)},set(v){setDomCaret(el,v)}});
+  Object.defineProperty(el,'selectionEnd',{get(){return domCaretText(el)},set(v){}});
+  el.setSelectionRange=function(a,b){
+    if(b==null||b===a){setDomCaret(el,a==null?0:a);return}
+    try{const sel=getSelection(),r=document.createRange();
+      const pt=function(off){let pos=0,res=null;
+        (function walk(n){for(const c of n.childNodes){if(res)return;
+          if(c.nodeType===3){const len=c.textContent.length;
+            if(pos+len>=off){res=[c,Math.max(0,off-pos)];return}pos+=len}
+          else if(c.nodeType===1){if(c.nodeName==='BR'){if(pos>=off){res=[c.parentNode,Array.prototype.indexOf.call(c.parentNode.childNodes,c)];return}pos+=1}else walk(c)}}})(el);
+        return res||[el,el.childNodes.length]};
+      const A=pt(a==null?0:a),B=pt(b);
+      r.setStart(A[0],A[1]);r.setEnd(B[0],B[1]);
+      sel.removeAllRanges();sel.addRange(r);
+    }catch(e){setDomCaret(el,a==null?0:a)}
+  };
+  return el;
+}
+function fmtSel(kind){
+  const tag=kind==='bold'?'b':kind==='italic'?'i':'u';
+  let el=cur&&cur._p?cur:(document.activeElement&&document.activeElement._p?document.activeElement:null);
+  if(!el||el.tagName==='TEXTAREA'){const ae=document.activeElement;if(ae&&ae._p&&paraComplex(ae._p)){flash('В абзаце со ссылкой или объектом форматирование недоступно');return}flash('Форматирование доступно в режиме правки');return}
+  if(el._p&&paraComplex(el._p)){flash('В абзаце со ссылкой или объектом форматирование недоступно');return}
+  const sel=getSelection();
+  if(!sel.rangeCount){return}
+  const r=sel.getRangeAt(0);
+  if(!el.contains(r.startContainer)){return}
+  if(r.collapsed){flash('Сначала выделите текст');return}
+  const anc=function(node){let n=node.nodeType===1?node:node.parentNode;
+    while(n&&n!==el){if(n.nodeName&&n.nodeName.toLowerCase()===tag)return n;n=n.parentNode}return null};
+  const a=anc(r.startContainer),b=anc(r.endContainer);
+  try{
+    if(a&&a===b&&a.textContent===r.toString()){
+      const p=a.parentNode;while(a.firstChild)p.insertBefore(a.firstChild,a);p.removeChild(a);
+    }else{
+      const frag=r.extractContents();const w=document.createElement(tag);w.appendChild(frag);r.insertNode(w);
+    }
+  }catch(e){flash('Не удалось применить форматирование');return}
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  flash(kind==='bold'?'Полужирный':kind==='italic'?'Курсив':'Подчёркнутый');
+  try{draftBase()}catch(e){}
+  schedThumb();
+}
+function clsOf(p){const l=lvl(p);if(l)return 'h'+l;return getStyle(p)==='Quote'?'q':''}
 function mkItem(p){
-  const t=document.createElement('textarea');t._p=p;t.rows=1;t.value=pText(p);const hc=lvl(p)?'h'+lvl(p):'';t.className=hc;t.spellcheck=false;
+  const hc=clsOf(p);
+  const cx=paraComplex(p);
+  const t=RICH?(cx?mkStatic(p,cx):mkRich(p)):document.createElement('textarea');
+  t._p=p;t.rows=1;if(!RICH)t.value=cx?paraDisplayText(p):pText(p);t.className=[RICH?'rt':'',hc,cx?'pro':''].filter(Boolean).join(' ');t.spellcheck=false;
+  if(cx&&!RICH)t.readOnly=true;
   const w=document.createElement('div');w.className='pw '+hc;const m=document.createElement('div');m.className='mir '+hc;
   w.append(m,t);t._w=w;t._m=m;w._t=t;if(bmHas(p))w.classList.add('bm');
   t._last=t.value;
-  t.addEventListener('input',()=>{gDirty=1;const b=t._last;t._last=t.value;setText(p,t.value);grow(t);recText(p,b,t.value);refreshMirror(t);ensureAfter()});
+  if(!cx)t.addEventListener('input',()=>{gDirty=1;const b=t._last;t._last=t.value;
+    if(RICH){const prev=t._runs||runsOf(p);const nr=runsFromDom(t,prev);applyRuns(p,nr);t._runs=nr;recRuns(p,prev,nr)}
+    else{setText(p,t.value);recText(p,b,t.value)}
+    grow(t);refreshMirror(t);ensureAfter()});
   t.addEventListener('focus',()=>{cur=t});
   ['input','click','keyup','focus','select','touchend'].forEach(ev=>t.addEventListener(ev,schedSave));
-  t.addEventListener('beforeinput',e=>{
+  if(!cx)t.addEventListener('beforeinput',e=>{
     if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph'){e.preventDefault();split(t)}
     else if(e.inputType==='historyUndo'){e.preventDefault();undo()}
     else if(e.inputType==='historyRedo'){e.preventDefault();redo()}
@@ -144,7 +375,7 @@ function mkItem(p){
   w.addEventListener('click',pick,true);
   t.addEventListener('mousedown',e=>{if(fragMode){e.preventDefault();onFragTap(p)}});
   t.addEventListener('touchstart',e=>{if(fragMode){e.preventDefault();onFragTap(p)}},{passive:false});
-  refreshMirror(t);
+  if(!cx)refreshMirror(t);
   return t;
 }
 let readMode=false;
@@ -154,7 +385,7 @@ function render(){
   const a=starts[sec],b=sec+1<starts.length?starts[sec+1]:paras.length;
   const ts=[];
   if(readMode){
-    for(let i=a;i<b;i++){const q=paras[i],d=document.createElement('div');d.className='rd '+(lvl(q)?'h'+lvl(q):'')+(bmHas(q)?' bm':'');d._p=q;d.textContent=pText(q)||'\u00a0';L.appendChild(d)}
+    for(let i=a;i<b;i++){const q=paras[i],d=document.createElement('div');d.className='rd '+clsOf(q)+(bmHas(q)?' bm':'');d._p=q;d.textContent=paraDisplayText(q)||'\u00a0';L.appendChild(d)}
   }else for(let i=a;i<b;i++){const t=mkItem(paras[i]);L.appendChild(t._w);ts.push(t)}
   requestAnimationFrame(()=>{ts.forEach(grow);schedThumb();setTimeout(updThumb,120);setTimeout(updThumb,400);if(fragMode)highlightFragRange()});
   const c=$('cn');c.textContent='';
@@ -168,7 +399,7 @@ function savePos(){bmSave();if(!cur||!doc)return;const i=paras.indexOf(cur._p);i
 function schedSave(){clearTimeout(posT);posT=setTimeout(savePos,300)}
 addEventListener('pagehide',savePos);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)savePos()});
-function tas(){return Array.from($('list').querySelectorAll('textarea'))}
+function tas(){return Array.from($('list').querySelectorAll('textarea,.rt'))}
 function wOf(p){return readMode?Array.from($('list').querySelectorAll('.rd')).find(e=>e._p===p):(tas().find(t=>t._p===p)||{})._w}
 function topPara(){
   const els=readMode?Array.from($('list').querySelectorAll('.rd')):tas().map(t=>t._w);
@@ -189,14 +420,27 @@ $('edBtn').onclick=()=>setRead(false);
 function focusP(p,pos){const t=tas().find(x=>x._p===p);if(t){t.focus({preventScroll:true});const n=pos==null?0:pos;t.setSelectionRange(n,n);return t}}
 function go(p){const s=secOf(p);if(s!==sec||!tas().some(x=>x._p===p)){sec=s;render()}}
 function split(t){
+  if(paraComplex(t._p)){flash('Абзац со ссылкой или объектом нельзя разделить');return}
   const y0=scrollY;   /* высота текста выше курсора не меняется — прокрутка должна остаться на месте */
-  const full=t.value,p=t._p,pos=t.selectionStart,before=t.value.slice(0,pos),after=t.value.slice(pos),n=mk('p');
+  const p=t._p,pos=t.selectionStart,n=mk('p');
   const pPr=kids(p,'pPr')[0];if(pPr&&!lvl(p))n.appendChild(pPr.cloneNode(true));
   p.parentNode.insertBefore(n,p.nextSibling);
-  setText(p,before);if(after)setText(n,after);
-  t.value=before;grow(t);refreshMirror(t);
+  let op;
+  if(RICH){
+    const fullRuns=runsOf(p),lr=splitRuns(fullRuns,pos);
+    applyRuns(p,lr[0]);applyRuns(n,lr[1]);
+    t.innerHTML=ceHTML(p);t._runs=lr[0];grow(t);refreshMirror(t);
+    op={t:'split',p,n,fullRuns,left:lr[0],right:lr[1]};
+    t._last=t.value;
+  }else{
+    const before=t.value.slice(0,pos),after=t.value.slice(pos);
+    setText(p,before);if(after)setText(n,after);
+    t.value=before;grow(t);refreshMirror(t);
+    op={t:'split',p,n,full:t.value?before+after:before,left:before,right:after};
+    t._last=before;
+  }
   const nt=mkItem(n);t._w.parentNode.insertBefore(nt._w,t._w.nextSibling);
-  t._last=before;nt._last=after;pushOp({t:'split',p,n,full,before,after});
+  nt._last=nt.value;pushOp(op);
   restructure();sec=Math.min(sec,Math.max(0,starts.length-1));
   nt.focus({preventScroll:true});nt.setSelectionRange(0,0);grow(nt);
   if(Math.abs(scrollY-y0)>0.5)scrollTo(0,y0);
@@ -206,11 +450,25 @@ function split(t){
   requestAnimationFrame(()=>{ensureCaretVisible(nt);ensureSoon(120)});
 }
 function merge(t){
+  if(t._p&&paraComplex(t._p)){flash('Абзац со ссылкой или объектом нельзя объединить');return}
   const pvw=t._w.previousElementSibling;if(!pvw)return;const pv=pvw._t;
-  const len=pv.value.length,pb=pv.value,nt=t.value;
-  pv.value+=t.value;setText(pv._p,pv.value);
-  t._p.parentNode.removeChild(t._p);t._w.remove();
-  pv._last=pv.value;refreshMirror(pv);pushOp({t:'merge',p:pv._p,n:t._p,pb,nt});
+  if(pv._p&&paraComplex(pv._p)){flash('Абзац выше содержит ссылку или объект — объединить нельзя');return}
+  let op;let len=pv.value.length;
+  if(RICH){
+    const a=runsOf(pv._p),b=runsOf(t._p);
+    applyRuns(pv._p,mergeRuns(a,b));
+    t._p.parentNode.removeChild(t._p);t._w.remove();
+    pv.innerHTML=ceHTML(pv._p);pv._runs=runsOf(pv._p);
+    pv._last=pv.value;refreshMirror(pv);
+    op={t:'merge',p:pv._p,n:t._p,a:a,b:b,merged:pv._runs};
+  }else{
+    const pb=pv.value,nt=t.value;
+    pv.value+=t.value;setText(pv._p,pv.value);
+    t._p.parentNode.removeChild(t._p);t._w.remove();
+    pv._last=pv.value;refreshMirror(pv);
+    op={t:'merge',p:pv._p,n:t._p,a:pb,b:nt,merged:pb+nt};
+  }
+  pushOp(op);
   restructure();sec=Math.min(sec,Math.max(0,starts.length-1));
   pv.focus();pv.setSelectionRange(len,len);grow(pv);
 }
@@ -316,6 +574,11 @@ function schedThumb(){requestAnimationFrame(()=>{updThumb();requestAnimationFram
 let undoS=[],redoS=[];
 function updBtns(){$('un').disabled=!undoS.length;$('re').disabled=!redoS.length}
 function pushOp(o){undoS.push(o);if(undoS.length>100)undoS.shift();redoS.length=0;updBtns()}
+function recRuns(p,before,after){
+  const now=Date.now(),top=undoS[undoS.length-1];
+  if(top&&top.t==='runs'&&top.p===p&&now-top.ts<1500&&!redoS.length){top.after=after;top.ts=now}
+  else pushOp({t:'runs',p,before,after,ts:now});
+}
 function recText(p,before,after){
   const now=Date.now(),top=undoS[undoS.length-1];
   if(top&&top.t==='text'&&top.p===p&&now-top.ts<1500&&!redoS.length){top.after=after;top.ts=now}
@@ -323,14 +586,15 @@ function recText(p,before,after){
 }
 function applyOp(o,dir){
   const u=dir==='u';let f=null;
-  if(o.t==='text'){setText(o.p,u?o.before:o.after);f=o.p}
+  if(o.t==='runs'){applyRuns(o.p,u?o.before:o.after);f=o.p}
+  else if(o.t==='text'){setText(o.p,u?o.before:o.after);f=o.p}
   else if(o.t==='split'){
-    if(u){setText(o.p,o.full);if(o.n.parentNode)o.n.parentNode.removeChild(o.n)}
-    else{setText(o.p,o.before);o.p.parentNode.insertBefore(o.n,o.p.nextSibling);setText(o.n,o.after)}
+    if(u){applyRuns(o.p,o.fullRuns);if(o.n.parentNode)o.n.parentNode.removeChild(o.n)}
+    else{applyRuns(o.p,o.left);o.p.parentNode.insertBefore(o.n,o.p.nextSibling);applyRuns(o.n,o.right)}
     f=o.p;
   }else if(o.t==='merge'){
-    if(u){o.p.parentNode.insertBefore(o.n,o.p.nextSibling);setText(o.p,o.pb);f=o.n}
-    else{if(o.n.parentNode)o.n.parentNode.removeChild(o.n);setText(o.p,o.pb+o.nt);f=o.p}
+    if(u){o.p.parentNode.insertBefore(o.n,o.p.nextSibling);applyRuns(o.p,o.a);applyRuns(o.n,o.b);f=o.n}
+    else{if(o.n.parentNode)o.n.parentNode.removeChild(o.n);applyRuns(o.p,o.merged);f=o.p}
   }else if(o.t==='repl'){o.items.forEach(([t,b,a])=>{t.textContent=u?b:a})}
   return f;
 }
@@ -433,10 +697,29 @@ function mirrorHTML(txt){
   return s;
 }
 
-function remirror(){tas().forEach(t=>{t._m.innerHTML=live?mirrorHTML(t.value):''})}
+function errHTML(txt){
+  let base=txt;
+  if(live&&typeof wreSrc==='function'&&typeof okC!=='undefined'){
+    try{let out='',last=0,m;const re=new RegExp(wreSrc(),'g');
+      while((m=re.exec(txt))){if(okC.get(m[0])===true){out+=txt.slice(last,m.index)+'\x01'+m[0]+'\x02';last=m.index+m[0].length}}
+      base=out+txt.slice(last);
+    }catch(e){}
+  }
+  let s=escH(base);
+  s=s.replace(/\x01/g,'<span class="e">').replace(/\x02/g,'</span>');
+  return s.replace(/\n/g,'<br>');
+}
+function mirrorFromRuns(p){
+  return runsOf(p).map(function(r){
+    let h=errHTML(r.text);
+    if(r.u)h='<u>'+h+'</u>';if(r.i)h='<i>'+h+'</i>';if(r.b)h='<b>'+h+'</b>';
+    return h;
+  }).join('');
+}
+function remirror(){tas().forEach(t=>{if(t._p&&paraComplex(t._p)){t._m.innerHTML='';return}t._m.innerHTML=live?(RICH&&t._p?mirrorFromRuns(t._p):mirrorHTML(t.value)):''})}
 function refreshMirror(t){
   if(!live){return}
-  t._m.innerHTML=mirrorHTML(t.value);
+  t._m.innerHTML=RICH&&t._p?mirrorFromRuns(t._p):mirrorHTML(t.value);
   const re=new RegExp(wreSrc(),'g');let m,any=false;
   while((m=re.exec(t.value))){if(!okC.has(m[0])){pendW.add(m[0]);any=true}}
   if(any&&wk&&spellReady){clearTimeout(pendT);pendT=setTimeout(flushPending,500)}
@@ -594,6 +877,41 @@ function fixNumbers(){
   });
   return log;
 }
+async function dropHeaderParts(){
+  const relPath='word/_rels/document.xml.rels';
+  const rf=zip.file(relPath);if(!rf)return 0;
+  const txt=await rf.async('string');
+  const d=new DOMParser().parseFromString(txt,'application/xml');
+  if(d.getElementsByTagName('parsererror').length)return 0;
+  const drop=[],gone=[];
+  for(const r of Array.from(d.documentElement.children)){
+    if(r.localName!=='Relationship')continue;
+    if(!/\/(header|footer)$/.test(r.getAttribute('Type')||''))continue;
+    if(r.getAttribute('TargetMode')==='External')continue;
+    let t=r.getAttribute('Target')||'';
+    try{t=decodeURIComponent(t.split(/[?#]/)[0])}catch(e){}
+    const p=t.startsWith('/')?t.slice(1):('word/'+t.replace(/^\.\//,''));
+    drop.push(r);gone.push(p);
+  }
+  if(!drop.length)return 0;
+  drop.forEach(r=>r.parentNode.removeChild(r));
+  zip.file(relPath,xmlDecl(new XMLSerializer().serializeToString(d)));
+  const rm=[];
+  gone.forEach(p=>{const m=p.match(/^(.*\/)?([^/]+)$/);if(!m)return;const dir=m[1]||'';rm.push(p,dir+'_rels/'+m[2]+'.rels')});
+  rm.forEach(p=>{if(zip.file(p))zip.remove(p)});
+  const cf=zip.file('[Content_Types].xml');
+  if(cf){
+    const cd=new DOMParser().parseFromString(await cf.async('string'),'application/xml');
+    let n=0;
+    Array.from(cd.documentElement.children).forEach(el=>{
+      if(el.localName!=='Override')return;
+      const pn=(el.getAttribute('PartName')||'').replace(/^\/+/,'');
+      if(gone.indexOf(pn)>=0){el.parentNode.removeChild(el);n++}
+    });
+    if(n)zip.file('[Content_Types].xml',xmlDecl(new XMLSerializer().serializeToString(cd)));
+  }
+  return gone.length;
+}
 async function litres(){
   const sf=zip.file('word/styles.xml');
   if(!litSnap){litSnap={doc:new XMLSerializer().serializeToString(doc),styles:sf?await sf.async('string'):null}}
@@ -612,7 +930,7 @@ async function litres(){
   let hf=rmAll(all('headerReference').concat(all('footerReference')));
   hf+=rmAll(all('fldSimple').filter(x=>/\bPAGE\b/.test(x.getAttributeNS(W,'instr')||'')));
   rmAll(all('pgNumType').concat(all('titlePg')));
-  if(hf)did.push('Убраны колонтитулы и номера страниц: '+hf);
+  if(hf){const hfd=await dropHeaderParts();did.push('Убраны колонтитулы и номера страниц: '+hf+(hfd?', удалено частей пакета: '+hfd:''))}
   let pb=rmAll(all('br').filter(b=>b.getAttributeNS(W,'type')==='page'));
   rmAll(all('lastRenderedPageBreak'));pb+=rmAll(all('pageBreakBefore'));
   if(litSnap.styles){
@@ -701,7 +1019,9 @@ async function litres(){
   if(zip.file('word/comments.xml'))warn.push('В файле есть комментарии, лучше удалить их в Word.');
   const img=all('drawing').length+all('pict').length;
   if(img)warn.push('Изображений в тексте: '+img+'. Проверьте, что они нужны.');
-  const emptyParas=paras.filter(p=>!pText(p).trim()&&!p.getElementsByTagNameNS(W,'drawing').length);
+  const emptyParas=paras.filter(p=>!pText(p).trim()
+    && !['drawing','pict','object','footnoteReference','fldChar','sectPr'].some(n=>p.getElementsByTagNameNS(W,n).length)
+    && !(p.parentNode&&p.parentNode.localName==='tc'));
   // Объём
   let chars=0;
   paras.forEach(p=>{chars+=pText(p).length});
@@ -807,6 +1127,12 @@ if(window.visualViewport)visualViewport.addEventListener('resize',updScrollPad);
 setTimeout(updScrollPad,0);
 function ensureSoon(ms){clearTimeout(ensT);ensT=setTimeout(()=>{const t=document.activeElement;if(t&&t.tagName==='TEXTAREA'&&t._m)ensureCaretVisible(t)},ms)}
 function caretRect(t){
+  if(t&&t.tagName!=='TEXTAREA'){
+    try{const sel=getSelection();if(sel.rangeCount&&t.contains(sel.getRangeAt(0).startContainer)){
+      const r=sel.getRangeAt(0).cloneRange();r.collapse(true);
+      const b=r.getBoundingClientRect();if(b&&(b.height||b.top))return b}}catch(e){}
+    return t.getBoundingClientRect();
+  }
   const m=t._m,old=m.innerHTML,pos=t.selectionStart;
   m.innerHTML=escH(t.value.slice(0,pos))+'<span id="cpr">\u200b</span>'+escH(t.value.slice(pos));
   const r=m.querySelector('#cpr').getBoundingClientRect();
@@ -1388,6 +1714,24 @@ function buildMenu(){
     const bk=document.createElement('button');bk.textContent='🔖 Закладки'+(bms.length?' ('+bms.length+')':'');bk.onclick=bmView;d.appendChild(bk);
     const bh=document.createElement('button');const hp=bmHere();bh.textContent=hp&&bmHas(hp)?'Снять закладку здесь':'＋ Закладка здесь';bh.onclick=()=>{closeDr();bmToggle()};d.appendChild(bh);
   }
+  const nw=document.createElement('button');nw.textContent='📄 Новый документ';nw.onclick=()=>{closeDr();newDocument()};d.appendChild(nw);
+  if(doc){
+    const sr=document.createElement('div');sr.style.cssText='display:flex;gap:6px;margin:0 2px 10px';
+    const cl=cur&&cur._p?lvl(cur._p):0;
+    [[0,'Обычный'],[1,'H1'],[2,'H2'],[3,'H3'],[4,'Цитата']].forEach(function(it){
+      const b=document.createElement('button');b.textContent=it[1];
+      b.style.cssText='flex:1;padding:8px 4px;font-size:13px;min-width:0'+(it[0]===cl?';border-color:var(--acc);font-weight:600':'');
+      b.onclick=function(){setParaStyle(it[0])};sr.appendChild(b);
+    });
+    d.appendChild(sr);
+    const fr=document.createElement('div');fr.style.cssText='display:flex;gap:6px;margin:0 2px 10px';
+    [['Ж','bold'],['К','italic'],['Ч','underline']].forEach(function(it){
+      const b=document.createElement('button');b.textContent=it[0];
+      b.style.cssText='flex:1;padding:8px 4px;font-size:14px;min-width:0';
+      b.onclick=function(){fmtSel(it[1])};fr.appendChild(b);
+    });
+    d.appendChild(fr);
+  }
   const top=d;
   const rm=document.createElement('button');rm.textContent=readMode?'✎ Режим правки':'📖 Режим чтения';rm.onclick=()=>{closeDr();setRead(!readMode)};top.appendChild(rm);
   const cf=document.createElement('button');cf.textContent='Копировать фрагмент';cf.onclick=startFragMode;top.appendChild(cf);
@@ -1505,7 +1849,28 @@ try{const v=+localStorage.getItem('fs');if(v){fs=v;setFs(0)}}catch(e){}
     });
   }catch(e){}
 })();
-async function openFile(f){
+async function parseDocxBytes(buf,missMsg){
+  const zipN=await JSZip.loadAsync(buf);
+  const dx=zipN.file('word/document.xml');
+  if(!dx)throw new Error(missMsg||'В файле нет word/document.xml');
+  const docN=new DOMParser().parseFromString(await dx.async('string'),'application/xml');
+  const bodyN=docN.getElementsByTagNameNS(W,'body')[0];
+  if(!bodyN)throw new Error('В файле нет word/document.xml body');
+  const styleNameN={},styleIdN={...styleId};
+  const sf=zipN.file('word/styles.xml');
+  if(sf){const sx=new DOMParser().parseFromString(await sf.async('string'),'application/xml');
+    for(const s of sx.getElementsByTagNameNS(W,'style')){const id=s.getAttributeNS(W,'styleId'),n=kids(s,'name')[0],name=n?n.getAttributeNS(W,'val'):'';styleNameN[id]=name;const m=/^(heading|заголовок) ([123])$/i.exec(name);if(m)styleIdN[m[2]]=id}}
+  return {zip:zipN,doc:docN,body:bodyN,styleName:styleNameN,styleId:styleIdN};
+}
+
+function softValidatePackage(f,name){
+  if(!f||f.size>26214400)return;
+  const run=()=>{try{isValidDocx(f).then(ok=>{openBad=!ok;if(!ok)flash('⚠ '+(name||fname)+': файл открыт, но не проходит полную проверку DOCX — сохранение может быть недоступно')}).catch(()=>{})}catch(e){}};
+  if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:3000});
+  else setTimeout(run,1200);
+}
+async function openFile(f,newFh){
+  openBad=false;
   try{
     // close stuck overlays / dimmers if any
     try{
@@ -1517,45 +1882,31 @@ async function openFile(f){
       if(sm)sm.hidden=true;
     }catch(e){}
     const ext=extOf(f.name);
-    fname=f.name;
+    let N,isPackage=false;
     if(ext==='docx'){
-      zip=await JSZip.loadAsync(await f.arrayBuffer());
-      doc=new DOMParser().parseFromString(await zip.file('word/document.xml').async('string'),'application/xml');
-      body=doc.getElementsByTagNameNS(W,'body')[0];
-      if(!body)throw new Error('В файле нет word/document.xml body');
-      styleName={};
-      const sf=zip.file('word/styles.xml');
-      if(sf){const sx=new DOMParser().parseFromString(await sf.async('string'),'application/xml');
-        for(const s of sx.getElementsByTagNameNS(W,'style')){const id=s.getAttributeNS(W,'styleId'),n=kids(s,'name')[0],name=n?n.getAttributeNS(W,'val'):'';styleName[id]=name;const m=/^(heading|заголовок) ([123])$/i.exec(name);if(m)styleId[m[2]]=id}}
+      N=await parseDocxBytes(await f.arrayBuffer());isPackage=true;
     }else if(ext==='txt'){
-      const raw=await f.text();
-      itemsToDoc(parseTxt(raw));
+      N=buildItemsDoc(parseTxt(await f.text()));
     }else if(ext==='md'||ext==='markdown'){
-      const raw=await f.text();
-      itemsToDoc(parseMd(raw));
+      N=buildItemsDoc(parseMd(await f.text()));
     }else if(ext==='fb2'){
-      const raw=await f.text();
-      itemsToDoc(parseFb2(raw));
+      N=buildItemsDoc(parseFb2(await f.text()));
     }else{
       // try by content: zip → docx, else text
       const buf=await f.arrayBuffer();
       const u8=new Uint8Array(buf);
       const isZip=u8.length>3&&u8[0]===0x50&&u8[1]===0x4b;
       if(isZip){
-        zip=await JSZip.loadAsync(buf);
-        const dx=zip.file('word/document.xml');
-        if(!dx)throw new Error('Это ZIP, но не .docx');
-        doc=new DOMParser().parseFromString(await dx.async('string'),'application/xml');
-        body=doc.getElementsByTagNameNS(W,'body')[0];styleName={};
-        const sf=zip.file('word/styles.xml');
-        if(sf){const sx=new DOMParser().parseFromString(await sf.async('string'),'application/xml');
-          for(const s of sx.getElementsByTagNameNS(W,'style')){const id=s.getAttributeNS(W,'styleId'),n=kids(s,'name')[0],name=n?n.getAttributeNS(W,'val'):'';styleName[id]=name;const m=/^(heading|заголовок) ([123])$/i.exec(name);if(m)styleId[m[2]]=id}}
+        N=await parseDocxBytes(buf,'Это ZIP, но не .docx');isPackage=true;
       }else{
         const raw=new TextDecoder('utf-8').decode(u8);
-        if(/<FictionBook[\s>]/i.test(raw)||/<fb2[\s>]/i.test(raw))itemsToDoc(parseFb2(raw));
-        else itemsToDoc(parseTxt(raw));
+        N=(/<FictionBook[\s>]/i.test(raw)||/<fb2[\s>]/i.test(raw))?buildItemsDoc(parseFb2(raw)):buildItemsDoc(parseTxt(raw));
       }
     }
+    // разбор закончен и проверен — только теперь подменяем открытый документ
+    zip=N.zip;doc=N.doc;body=N.body;styleName=N.styleName;if(N.styleId)styleId=N.styleId;
+    fname=f.name;
+    if(newFh!==undefined)fh=newFh;
     restructure();bmLoad();sec=0;undoS=[];redoS=[];updBtns();draftBase();hideM('ob');
     if(typeof exitFragMode==='function')exitFragMode();
     ['save','chap','srch','bmk','mnb'].forEach(i=>$(i).disabled=false);
@@ -1567,19 +1918,33 @@ async function openFile(f){
     if(typeof nativeMarkCurrent==='function')nativeMarkCurrent();
     else if(NATIVE&&!fh&&fname)nCur=nCur||fname;
     flash('Открыто: '+fname+' · '+paras.length+' абз.');
-  }catch(e){alert('Не удалось открыть файл: '+e.message)}
+    if(isPackage)softValidatePackage(f,f.name);
+    return true;
+  }catch(e){alert('Не удалось открыть файл: '+e.message);return false}
 }
-let fh=null,nCur=null,nCurBlocked=false;
+function newDocument(){
+  if(typeof closeDr==='function')closeDr();
+  if(typeof exitFragMode==='function')exitFragMode();
+  itemsToDoc([]);
+  fname='Без имени.docx';fh=null;nCur=null;nCurBlocked=false;
+  restructure();bmLoad();sec=0;undoS=[];redoS=[];updBtns();draftBase();hideM('ob');
+  ['save','chap','srch','bmk','mnb'].forEach(i=>{const e=$(i);if(e)e.disabled=false});
+  render();scrollTo(0,0);cur=null;schedThumb();setTimeout(updThumb,200);if(live)startLive().catch(()=>{});
+  flash('Новый документ: '+fname);
+  requestAnimationFrame(()=>{const t=tas()[0];if(t){t.focus({preventScroll:true});t.setSelectionRange(0,0)}});
+  nativeMarkCurrent();
+}
+{const nb=$('newBtn');if(nb)nb.onclick=()=>newDocument()}
+let fh=null,nCur=null,nCurBlocked=false,openBad=false;
 const NATIVE=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.native;
 const toB64=b=>new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result.split(',')[1]);fr.readAsDataURL(b)});
 // Десктоп забирает текущий документ для телефона
-window.__syncDoc=async()=>({name:(fname||nCur||'document.docx'),b64:await toB64(await makeBlob())});
 window.nativeOpened=(name,b64)=>{
   const bin=atob(b64),u=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
   fh=null;nCurBlocked=false;
-  nCur=name||null;
-  openFile(new File([u],name||'document.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+  const prevNCur=nCur;
+  openFile(new File([u],name||'document.docx',{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})).then(ok=>{nCur=ok?(name||fname):prevNCur});
 };
 window.nativeSaved=(m,n,size)=>{
   if(n)nCur=n;
@@ -1634,21 +1999,24 @@ function createBlankPackage(){
 </Relationships>`);
   const stylesXml=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="ru-RU" w:eastAsia="ru-RU" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="360" w:after="180"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="36"/><w:szCs w:val="36"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="300" w:after="140"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:left="1134" w:right="1134"/><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
 </w:styles>`;
   z.folder('word').file('styles.xml',stylesXml);
   const docXml=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:body></w:body>
+<w:body><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body>
 </w:document>`;
   z.folder('word').file('document.xml',docXml);
   return z;
 }
 
-function itemsToDoc(items){
+function buildItemsDoc(items){
+  const prev={zip,doc,body,styleName,styleId};
   zip=createBlankPackage();
   doc=new DOMParser().parseFromString(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1656,18 +2024,25 @@ function itemsToDoc(items){
   body=doc.getElementsByTagNameNS(W,'body')[0];
   styleName={Heading1:'heading 1',Heading2:'heading 2',Heading3:'heading 3',Normal:'Normal'};
   styleId={1:'Heading1',2:'Heading2',3:'Heading3'};
-  for(const it of items){
-    const p=mk('p');
-    if(it.level)setStyle(p,styleId[it.level]);
-    body.appendChild(p);
-    setText(p,it.text||'');
+  try{
+    for(const it of items){
+      const p=mk('p');
+      if(it.level)setStyle(p,styleId[it.level]);
+      body.appendChild(p);
+      setText(p,it.text||'');
+    }
+    if(!items.length){
+      const p=mk('p');body.appendChild(p);setText(p,'');
+    }
+    const fr=new DOMParser().parseFromString(`<w:body xmlns:w="${W}"><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1701" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body>`,'application/xml');
+    body.appendChild(doc.importNode(fr.documentElement.firstChild,true));
+    zip.file('word/document.xml',xmlDecl(new XMLSerializer().serializeToString(doc)));
+    return {zip,doc,body,styleName,styleId};
+  }finally{
+    zip=prev.zip;doc=prev.doc;body=prev.body;styleName=prev.styleName;styleId=prev.styleId;
   }
-  if(!items.length){
-    const p=mk('p');body.appendChild(p);setText(p,'');
-  }
-  zip.file('word/document.xml',new XMLSerializer().serializeToString(doc));
 }
-
+function itemsToDoc(items){const r=buildItemsDoc(items);zip=r.zip;doc=r.doc;body=r.body;styleName=r.styleName;styleId=r.styleId}
 function joinBlockLines(block){
   const lines=String(block).replace(/\r\n/g,'\n').replace(/\r/g,'\n').split('\n').map(l=>l.replace(/[ \t]+$/,'')).filter((l,i,a)=>l.length||(i&&i<a.length-1));
   if(!lines.length)return '';
@@ -1795,17 +2170,85 @@ function flash(m){
   flashT=setTimeout(()=>t.style.opacity=0,2200);
 }
 
-async function isValidDocx(blob){
+async function isValidDocx(blob,core=false){
+  const NS={ct:'http://schemas.openxmlformats.org/package/2006/content-types',
+            rel:'http://schemas.openxmlformats.org/package/2006/relationships',
+            w:'http://schemas.openxmlformats.org/wordprocessingml/2006/main'};
+  const parseXml=async(z,name)=>{
+    const f=z.file(name);if(!f)throw new Error('Отсутствует '+name);
+    const x=await f.async('string');
+    const d=new DOMParser().parseFromString(x,'application/xml');
+    if(d.getElementsByTagName('parsererror').length)throw new Error('Некорректный XML: '+name);
+    return d;
+  };
+  const resolveTarget=(source,target)=>{
+    if(!target||target.includes('\\'))throw new Error('Некорректная связь: '+target);
+    target=target.split(/[?#]/)[0];
+    let parts=target.startsWith('/')?[]:source.split('/').slice(0,-1);
+    for(const raw of target.replace(/^\/+/,'').split('/')){
+      let part;try{part=decodeURIComponent(raw)}catch(e){part=raw}
+      if(!part||part==='.')continue;
+      if(part==='..'){if(!parts.length)throw new Error('Связь выходит за пределы пакета');parts.pop()}
+      else parts.push(part);
+    }
+    return parts.join('/');
+  };
   try{
     const z=await JSZip.loadAsync(await blob.arrayBuffer());
-    const entry=z.file('word/document.xml');
-    if(!entry)return false;
-    const xml=await entry.async('string');
-    const parsed=new DOMParser().parseFromString(xml,'application/xml');
-    if(parsed.getElementsByTagName('parsererror').length)return false;
+    const ct=await parseXml(z,'[Content_Types].xml');
+    const rootRels=await parseXml(z,'_rels/.rels');
+    const mainDoc=await parseXml(z,'word/document.xml');
+    if(mainDoc.documentElement.namespaceURI!==NS.w||
+       mainDoc.documentElement.localName!=='document'||
+       !mainDoc.getElementsByTagNameNS(NS.w,'body').length)return false;
+
+    const defaults=new Map(),overrides=new Map();
+    for(const el of ct.documentElement.children){
+      if(el.localName==='Default')defaults.set(String(el.getAttribute('Extension')||'').toLowerCase(),el.getAttribute('ContentType'));
+      if(el.localName==='Override'){
+        const nm=String(el.getAttribute('PartName')||'').replace(/^\/+/,'');
+        overrides.set(nm,el.getAttribute('ContentType'));
+      }
+    }
+    const mainType='application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
+    if(overrides.get('word/document.xml')!==mainType)return false;
+
+    const officeRel=Array.from(rootRels.getElementsByTagNameNS(NS.rel,'Relationship'))
+      .find(r=>r.getAttribute('Type')==='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument');
+    if(!officeRel||officeRel.getAttribute('TargetMode')==='External')return false;
+    if(resolveTarget('',officeRel.getAttribute('Target'))!=='word/document.xml')return false;
+
+    for(const name of Object.keys(z.files)){
+      if(z.files[name].dir)continue;
+      if(/\.(xml|rels)$/i.test(name))await parseXml(z,name);
+      if(core||!name.endsWith('.rels'))continue;
+      let source='';
+      if(name!=='_rels/.rels'){
+        const m=name.match(/^(.*\/)?_rels\/([^/]+)\.rels$/);
+        if(!m)return false;
+        source=(m[1]||'')+m[2];
+        if(!z.file(source))return false;
+      }
+      const rels=await parseXml(z,name);
+      for(const r of rels.getElementsByTagNameNS(NS.rel,'Relationship')){
+        const target=r.getAttribute('Target');
+        if(r.getAttribute('TargetMode')==='External')continue;
+        const resolved=resolveTarget(source,target);
+        if(!resolved||!z.file(resolved))return false;
+      }
+    }
+    if(core)return true;
+
+    for(const name of Object.keys(z.files)){
+      if(z.files[name].dir)continue;
+      if(name==='[Content_Types].xml')continue;
+      const ext=name.includes('.')?name.split('.').pop():'';
+      if(!overrides.has(name)&&!defaults.has(String(ext).toLowerCase()))return false;
+    }
     return true;
-  }catch(e){return false}
+  }catch(e){console.warn('Проверка DOCX:',e);return false}
 }
+const okSave=async b=>(await isValidDocx(b))||(openBad&&await isValidDocx(b,true));
 
 // Перепаковка обязательна: [Content_Types].xml должен идти первым и не должно быть записей-папок,
 // иначе строгие OPC-читатели (ЛитРес) отклоняют файл. Порядок остальных частей — прежний.
@@ -1816,7 +2259,7 @@ async function packZip(){
   for(const n of names)out.file(n,await zip.files[n].async('uint8array'),opt);
   return out;
 }
-async function makeBlob(){zip.file('word/document.xml',new XMLSerializer().serializeToString(doc));return (await packZip()).generateAsync({type:'blob',mimeType:DT})}
+async function makeBlob(){if(!doc||!body)throw new Error('Документ ещё не загружен');await ensureStylesInZip();zip.file('word/document.xml',xmlDecl(new XMLSerializer().serializeToString(doc)));return (await packZip()).generateAsync({type:'blob',mimeType:DT})}
 async function makeBlobFull(){return makeBlob()}
 async function writeTo(h,blob){
   if(h.requestPermission){const r=await h.requestPermission({mode:'readwrite'});if(r!=='granted')throw new Error('нет разрешения на запись')}
@@ -1838,15 +2281,16 @@ async function saveCurrent(){
   if(NATIVE&&(nCur||(fname&&!nCurBlocked))){
     if(!nCur)nCur=fname;
     const blob=await makeBlobFull();
-    if(!(await isValidDocx(blob))){flash('DOCX повреждён, сохранение отменено');return;}
+    if(!(await okSave(blob))){flash('DOCX повреждён, сохранение отменено');return;}
     NATIVE.postMessage({cmd:'saveCurrent',b64:await toB64(blob),size:blob.size});
     return;
   }
-  try{const blob=await makeBlobFull();if(!(await isValidDocx(blob))){flash('DOCX повреждён, сохранение отменено');return;}await writeTo(fh,blob);flash('Сохранено в текущий файл');markDraftClean()}
+  try{const blob=await makeBlobFull();if(!(await okSave(blob))){flash('DOCX повреждён, сохранение отменено');return;}await writeTo(fh,blob);flash('Сохранено в текущий файл');markDraftClean()}
   catch(e){alert('Не удалось записать в текущий файл: '+e.message+'. Сохраните как новый файл.')}
 }
 async function saveNew(){
   closeSm();savePos();const blob=await makeBlobFull(),name=baseName(fname)+'_ред.docx';
+  if(!(await okSave(blob))){flash('DOCX повреждён, сохранение отменено');return}
   if(NATIVE){NATIVE.postMessage({cmd:'saveNew',name,b64:await toB64(blob),size:blob.size});return}
   if(hasSave){
     try{const h=await showSaveFilePicker({suggestedName:name,types:FT});await writeTo(h,blob);fh=h;flash('Сохранено: '+h.name);markDraftClean();return}
@@ -1863,9 +2307,9 @@ $('open').onclick=async()=>{
   if(hasPick&&!preferInput){
     try{
       const[h]=await showOpenFilePicker({types:FT});
-      fh=h;
-      await openFile(await h.getFile());
-      return;
+      const file=await h.getFile();
+      const opened=await openFile(file,h);
+      if(opened)return;
     }catch(e){
       console.warn('[ext] picker:',e&&e.name,e&&e.message);
       if(e&&e.name==='AbortError')return;
@@ -1878,14 +2322,13 @@ $('file').onchange=async e=>{
   const f=e.target.files&&e.target.files[0];
   e.target.value='';
   if(!f)return;
-  fh=null;
-  try{await openFile(f)}catch(err){alert('Не удалось открыть файл: '+(err.message||err))}
+  try{await openFile(f,null)}catch(err){alert('Не удалось открыть файл: '+(err.message||err))}
 };
 $('save').onclick=openSm;$('sc').onclick=saveCurrent;$('sn').onclick=saveNew;$('sk').onclick=closeSm;
 $('sm').addEventListener('click',e=>{if(e.target.id==='sm')closeSm()});
 
 /* ===== v1.1: автосохранение черновика, подсказка, «О программе», горячие клавиши ===== */
-const APP_VERSION='1.3.4',APP_REPO='https://github.com/Caravadgo/docx-editor',APP_SUPPORT='https://boosty.to/silas_kraven',APP_LICENSE='';
+const APP_VERSION='1.3.21',APP_REPO='https://github.com/Caravadgo/docx-editor',APP_SUPPORT='https://boosty.to/silas_kraven',APP_LICENSE='';
 const DRAFT_DB='docxEditorDrafts',DRAFT_ST='drafts',DRAFT_MAX=5;
 let draftS='',draftT=0,draftFirst=0,draftBusy=false,draftTime=0;
 const mkEl=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -1954,149 +2397,10 @@ function doPrint(){
     else window.print();
   },150);
 }
-$('syncBtn')&&($('syncBtn').onclick=()=>showSync());
 
-// ── Связь: телефон по Wi-Fi работает с HTTP-сервером десктопа (desktop/sync.js).
-// Десктоп показывает ПИН, телефон один раз меняет его на токен и дальше ходит по токену.
-const SY_HOST='sync:host',SY_TOKEN='sync:token';
-const syHost=()=>(localStorage.getItem(SY_HOST)||'').trim();
-const syUrl=p=>{const h=syHost().replace(/^https?:\/\//i,'').replace(/\/+$/,'');return 'http://'+(/:\d+$/.test(h)?h:h+':47821')+p};
-const sySay=t=>{const el=document.getElementById('syM');if(el)el.textContent=t};
-// В APK обмен идёт через Java: WebView с file:// не пускает fetch к локальной сети
-const SY_NATIVE=!!NATIVE&&typeof window.syncInfo!=='function';
-window.nativeSyncReply=(payload)=>{
-  let o={};try{o=JSON.parse(payload||'{}')}catch(e){}
-  if(!o.ok){sySay(o.error||'Не получилось');return}
-  if(o.event==='progress'){sySay(o.text||'Идёт передача…');return}
-  if(o.event==='pair'){localStorage.setItem(SY_TOKEN,'native');sySay('Связано с '+(o.name||'компьютером')+'. Можно отправлять и забирать документ.')}
-  else if(o.event==='send')sySay('Отправлено на компьютер: '+(o.name||''))
-  else if(o.event==='pull'){sySay('Получено с компьютера: '+(o.name||''));hideM('ab');flash('Получено с компьютера: '+(o.name||''))}
-};
-async function syPushNative(){
-  const buf=new Uint8Array(await (await makeBlob()).arrayBuffer());
-  const CH=240*1024;
-  NATIVE.postMessage({cmd:'syncSendBegin',name:(fname||nCur||'document.docx'),bytes:buf.length});
-  for(let i=0;i<buf.length;i+=CH){
-    const part=buf.subarray(i,i+CH);
-    let t='';
-    for(let k=0;k<part.length;k+=8192)t+=String.fromCharCode.apply(null,part.subarray(k,Math.min(k+8192,part.length)));
-    NATIVE.postMessage({cmd:'syncSendChunk',part:btoa(t)});
-  }
-  NATIVE.postMessage({cmd:'syncSendEnd'});
-}
-async function syFetch(path,opt){
-  const o=Object.assign({},opt||{});
-  o.headers=Object.assign({'x-sync-token':localStorage.getItem(SY_TOKEN)||''},o.headers||{});
-  const ac=new AbortController();const tm=setTimeout(()=>ac.abort(),30000);o.signal=ac.signal;
-  try{return await fetch(syUrl(path),o)}finally{clearTimeout(tm)}
-}
-async function syPair(){
-  const h=document.getElementById('syH'),p=document.getElementById('syP');
-  const host=h?h.value.trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''):'',pin=p?p.value.trim():'';
-  if(!host){sySay('Укажите адрес компьютера, например 192.168.1.5:47821');return}
-  localStorage.setItem(SY_HOST,host);
-  if(SY_NATIVE){sySay('Подключаюсь…');NATIVE.postMessage({cmd:'syncPair',host,pin});return}
-  try{
-    const r=await fetch(syUrl('/pair'),{method:'POST',body:JSON.stringify({pin})});
-    const j=await r.json().catch(()=>({}));
-    if(!r.ok){sySay(j.error||('Ошибка '+r.status));return}
-    localStorage.setItem(SY_TOKEN,j.token||'');
-    sySay('Связано с '+((j.name||host)+'. Теперь можно отправлять и забирать документ.'));
-  }catch(e){sySay('Нет связи с '+syUrl('/ping')+': '+e.message)}
-}
-async function syPush(){
-  try{
-    sySay('Отправляю…');
-    if(SY_NATIVE){await syPushNative();return}
-    const buf=await (await makeBlob()).arrayBuffer();
-    const name=fname||nCur||'document.docx';
-    const r=await syFetch('/doc',{method:'POST',headers:{'x-doc-name':encodeURIComponent(name)},body:new Blob([buf],{type:DT})});
-    const j=await r.json().catch(()=>({}));
-    sySay(r.ok?('Отправлено на компьютер: '+(j.name||name)):(j.error||('Ошибка '+r.status)));
-  }catch(e){sySay('Не отправлено: '+e.message)}
-}
-async function syPull(){
-  try{
-    sySay('Получаю…');
-    if(SY_NATIVE){NATIVE.postMessage({cmd:'syncPull'});return}
-    const r=await syFetch('/doc');
-    if(!r.ok){const j=await r.json().catch(()=>({}));sySay(j.error||('Ошибка '+r.status));return}
-    const name=decodeURIComponent(r.headers.get('x-doc-name')||'document.docx');
-    const buf=await r.arrayBuffer();
-    fh=null;nCur=name;
-    hideM('ab');
-    await openFile(new File([buf],name,{type:DT}));
-    flash('Получено с компьютера: '+name);
-  }catch(e){sySay('Не получено: '+e.message)}
-}
-// Иконка связи: сопряжено — зелёная, идёт обмен — мигает
-let syncActT=0;
-function syncMark(o){
-  const b=$('syncBtn');if(!b||!o)return;
-  if(o.paired)b.classList.add('live');
-  if(o.act){b.classList.add('live');b.classList.remove('act');void b.offsetWidth;b.classList.add('act');
-    clearTimeout(syncActT);syncActT=setTimeout(()=>b.classList.remove('act'),2300);}
-}
-// Ответ на поиск компьютера в сети
-window.nativeScan=(payload)=>{
-  const box=document.getElementById('syList');if(!box)return;
-  let data={devices:[],note:''};try{data=JSON.parse(payload||'{}')||data}catch(e){}
-  const arr=Array.isArray(data)?data:(data.devices||[]);
-  box.textContent='';
-  if(data.note)box.append(mkEl('p','',data.note));
-  if(!arr.length){box.append(mkEl('p','','Компьютер не найден. Оба устройства должны быть в одной сети Wi-Fi, приложение на компьютере — запущено. Точка доступа не должна изолировать клиентов.'));return}
-  arr.forEach(d=>{
-    const b=mkEl('button','',d.name+' · '+d.host);
-    b.style.display='block';b.style.width='100%';b.style.margin='4px 0';
-    b.onclick=()=>{const h=$('syH');if(h)h.value=d.host;box.textContent='';const p=$('syP');if(p)p.focus()};
-    box.append(b);
-  });
-};
-window.nativeSyncState=syncMark;
-function showSync(){
-  const m=$('ab');m.textContent='';
-  const b=mkEl('div','box');
-  // На компьютере адрес и ПИН показываем прямо здесь: меню Electron на Linux бывает скрыто
-  const desk=typeof window.syncInfo==='function';
-  b.append(mkEl('h2','',desk?'Связь с телефоном':'Связь с компьютером'));
-  if(desk){
-    const pin=mkEl('p','');pin.style.fontSize='1.8em';pin.style.fontWeight='700';pin.style.margin='6px 0';pin.style.letterSpacing='.08em';
-    const row=mkEl('div','');row.style.display='flex';row.style.gap='8px';row.style.flexWrap='wrap';
-    const re=mkEl('button','','Новый ПИН');
-    re.onclick=async()=>{try{const r=await window.syncNewPin();pin.textContent=r.pin}catch(e){pin.textContent='—'}};
-    const showAddr=mkEl('button','','Показать адрес');
-    const addr=mkEl('p','');addr.style.wordBreak='break-all';addr.style.fontSize='13px';addr.hidden=true;
-    showAddr.onclick=()=>{addr.hidden=!addr.hidden;showAddr.textContent=addr.hidden?'Показать адрес':'Скрыть адрес'};
-    row.append(re,showAddr);
-    b.append(mkEl('p','','На телефоне откройте 🔗 и введите этот ПИН. Оба устройства в одной сети Wi-Fi.'),pin,row,addr);
-    window.syncInfo().then(r=>{
-      pin.textContent=r.pin||'—';
-      addr.textContent=r.urls&&r.urls.length?r.urls.join('  ·  '):'Компьютер не виден в локальной сети — проверьте Wi-Fi.';
-      if(r.paired)syncMark({paired:true});
-    }).catch(e=>{pin.textContent='—';addr.textContent='Не удалось поднять сервер связи: '+e.message});
-  }else{
-    const h=mkEl('input');h.id='syH';h.value=syHost();h.placeholder='192.168.1.5:47821';
-    h.setAttribute('inputmode','url');h.style.width='100%';h.style.marginBottom='8px';
-    const p=mkEl('input');p.id='syP';p.placeholder='ПИН из 6 цифр';p.setAttribute('inputmode','numeric');
-    p.maxLength=6;p.style.width='100%';p.style.marginBottom='8px';
-    const row=mkEl('div','');row.style.display='flex';row.style.gap='8px';row.style.flexWrap='wrap';
-    const pair=mkEl('button','p','Подключить');pair.onclick=()=>syPair();
-    const push=mkEl('button','','Отправить на компьютер');push.onclick=()=>syPush();
-    const pull=mkEl('button','','Взять с компьютера');pull.onclick=()=>syPull();
-    row.append(pair,push,pull);
-    const msg=mkEl('p','');msg.id='syM';msg.style.minHeight='1.4em';msg.style.color='var(--mut)';
-    const scan=mkEl('button','p','Найти компьютер');
-    scan.style.width='100%';scan.style.margin='0 0 8px';
-    scan.onclick=()=>{const l=$('syList');if(l)l.textContent='Ищу…';if(NATIVE)NATIVE.postMessage({cmd:'syncScan'})};
-    const list=mkEl('div','');list.id='syList';list.style.margin='0 0 8px';
-    b.append(mkEl('p','','Нажмите «Найти компьютер» или введите адрес вручную, затем ПИН с экрана компьютера.'),scan,list,h,p,row,msg);
-  }
-  const cl=mkEl('button','','Закрыть');cl.onclick=()=>hideM('ab');
-  b.append(cl);m.append(b);m.onclick=e=>{if(e.target===m)hideM('ab')};showM('ab');
-}
 $('printBtn')&&($('printBtn').onclick=()=>doPrint());
 // В APK сеть и печать убраны: кнопки не показываем и обработчики не держим
-if(NATIVE)for(const id of ['printBtn','syncBtn']){const b=$(id);if(b)b.remove()}
+if(NATIVE)for(const id of ['printBtn']){const b=$(id);if(b)b.remove()}
 $('libBtn')&&($('libBtn').onclick=()=>showLibrary());
 function themeBtn(){const b=mkEl('button','');const l=()=>{b.textContent=window.__theme&&window.__theme.isDark()?'☀ Светлая тема':'☾ Тёмная тема'};l();b.onclick=()=>{if(window.__theme){window.__theme.toggleTheme();l()}};return b}
 function stepEl(n,t,sub){const d=mkEl('div','st');d.append(mkEl('i','',n));const w=mkEl('div','');w.append(document.createTextNode(t));if(sub)w.append(mkEl('span','',sub));d.append(w);return d}
@@ -2237,6 +2541,10 @@ document.addEventListener('keydown',e=>{
   if(!doc)return;
   if(e.key==='F2'){e.preventDefault();menuToggle();return}
   if(!mod)return;
+  if(/^Digit[0-3]$/.test(c)&&!e.shiftKey){e.preventDefault();setParaStyle(+c.slice(5));return}
+  if(e.shiftKey&&c==='KeyB'){e.preventDefault();fmtSel('bold');return}
+  if(e.shiftKey&&c==='KeyI'){e.preventDefault();fmtSel('italic');return}
+  if(e.shiftKey&&c==='KeyU'){e.preventDefault();fmtSel('underline');return}
   if(c==='KeyS'){e.preventDefault();if(!$('sm').hidden)return;if(NATIVE&&!fh&&doc&&fname&&!nCurBlocked)nCur=nCur||fname;if(fh||nCur)saveCurrent();else openSm();return}
   if(c==='KeyF'){e.preventDefault();toggleSearch(true);$('find').select();return}
   if(c==='KeyM'){e.preventDefault();menuToggle();return}

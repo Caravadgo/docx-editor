@@ -4,7 +4,6 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, shell } = requ
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
-const { createSyncServer, lanAddresses, startDiscovery } = require('./sync');
 
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
@@ -41,77 +40,6 @@ const pageEval = (code) => {
   if (!win || win.isDestroyed()) return Promise.resolve();
   return win.webContents.executeJavaScript(code, true).catch(() => {});
 };
-
-let sync = null;
-let syncPort = 0;
-let discovery = null;
-
-// Текущий документ отдаём телефону готовым docx — из модели страницы, а не из файла на диске.
-const syncGetDoc = () =>
-  pageEval(`(async () => {
-    const blob = await makeBlob();
-    return { name: (fname || nCur || 'document.docx'), b64: await toB64(blob) };
-  })()`);
-
-// Документ с телефона: спрашиваем, куда положить, пишем и сразу открываем.
-async function syncPutDoc(name, b64) {
-  const res = await dialog.showSaveDialog(win, {
-    title: 'Документ с телефона',
-    defaultPath: path.join(app.getPath('documents'), name),
-    filters: FILTERS
-  });
-  if (res.canceled || !res.filePath) return;
-  const buf = Buffer.from(b64, 'base64');
-  await fs.writeFile(res.filePath, buf);
-  currentPath = res.filePath;
-  const base = path.basename(res.filePath);
-  send('native-opened', base, b64);
-  if (win && !win.isDestroyed()) win.setTitle(`${baseName(res.filePath)} — ${TITLE}`);
-}
-
-async function syncState() {
-  if (!sync) {
-    sync = createSyncServer({
-      getDoc: syncGetDoc,
-      putDoc: syncPutDoc,
-      // Иконка связи в редакторе: сопряглись — зелёная, идёт обмен — мигает
-      onPair: () => send('native-sync', { paired: true }),
-      onActivity: () => send('native-sync', { act: Date.now() })
-    });
-  }
-  if (!syncPort) syncPort = await sync.listen();
-  if (!discovery) discovery = startDiscovery(() => syncPort);
-  const urls = lanAddresses().map((ip) => `http://${ip}:${syncPort}`);
-  return { pin: sync.pin, port: syncPort, urls, paired: sync.paired() };
-}
-
-ipcMain.handle('sync-info', () => syncState());
-ipcMain.handle('sync-newpin', () => {
-  if (!sync) return { pin: '', urls: [] };
-  return { pin: sync.rotatePin(), urls: lanAddresses().map((ip) => `http://${ip}:${syncPort}`) };
-});
-
-async function showSyncInfo() {
-  try {
-    const { pin } = await syncState();
-    const detail = 'На телефоне откройте 🔗 и введите этот ПИН.\n\nАдрес для телефона — в редакторе, кнопка 🔗 на панели.';
-    await dialog.showMessageBox(win, {
-      type: 'info',
-      title: 'Связь с телефоном',
-      message: `ПИН: ${pin}`,
-      detail,
-      buttons: ['Закрыть'],
-      noLink: true
-    });
-  } catch (err) {
-    await dialog.showMessageBox(win, {
-      type: 'error',
-      title: 'Связь с телефоном',
-      message: 'Не удалось поднять сервер',
-      detail: String((err && err.message) || err)
-    });
-  }
-}
 
 async function openDialog() {
   const res = await dialog.showOpenDialog(win, {
@@ -245,13 +173,13 @@ function buildMenu() {
     {
       label: 'Файл',
       submenu: [
+        { label: 'Создать', accelerator: 'CmdOrCtrl+N', click: () => clickPage('newBtn') },
         { label: 'Открыть…', accelerator: 'CmdOrCtrl+O', click: () => openDialog() },
         { label: 'Сохранить', accelerator: 'CmdOrCtrl+S', click: () => clickPage('sc') },
         { label: 'Сохранить как…', accelerator: 'CmdOrCtrl+Shift+S', click: () => clickPage('sn') },
         { type: 'separator' },
         { label: 'Сохранить в PDF…', accelerator: 'CmdOrCtrl+P', click: () => savePDF() },
         { label: 'Печать…', click: () => win && win.webContents.print({}) },
-        { label: 'Связь с телефоном…', click: () => showSyncInfo() },
         { type: 'separator' },
         { label: 'Выход', accelerator: 'CmdOrCtrl+Q', role: 'quit' }
       ]

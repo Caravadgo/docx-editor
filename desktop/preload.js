@@ -16,15 +16,8 @@ window.webkit.messageHandlers = Object.assign({}, window.webkit.messageHandlers,
 });
 
 
-// Адрес и ПИН связи показываем в самой странице редактора
-window.syncInfo = () => ipcRenderer.invoke('sync-info');
-window.syncNewPin = () => ipcRenderer.invoke('sync-newpin');
 // Сохранение в PDF файлом: main.js раскладывает страницы сам
 window.deskPDF = (name) => ipcRenderer.invoke('save-pdf', { name });
-
-ipcRenderer.on('native-sync', (_event, state) => {
-  if (typeof window.nativeSyncState === 'function') window.nativeSyncState(state);
-});
 
 ipcRenderer.on('native-opened', (_event, name, b64) => {
   if (typeof window.nativeOpened === 'function') window.nativeOpened(name, b64);

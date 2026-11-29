@@ -1,0 +1,1 @@
+Build 1.3.22: versionCode 147. Editing no longer loses formatting: fonts, sizes and colours are preserved; hyperlinks and images stay intact. Bold can be removed inside headings. Saving checks DOCX integrity but no longer blocks files that Word opens fine.
